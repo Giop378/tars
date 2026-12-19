@@ -45,6 +45,8 @@ body:
         - [ ] Test della modifica aggiunti o aggiornati e superati
         - [ ] Regressione eseguita: intera suite rieseguita e confrontata con la versione accettata precedente
         - [ ] Nessuna regressione aperta
+
+        Convenzioni di commit e branch: `CONTRIBUTING.md`.
     validations:
       required: true
   - type: textarea

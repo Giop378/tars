@@ -15,3 +15,5 @@ body:
       label: Quando è completata
       value: |
         - [ ] 
+
+        Convenzioni di commit e branch: `CONTRIBUTING.md`.
