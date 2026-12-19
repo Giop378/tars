@@ -117,6 +117,30 @@ MIT © 2025 — Created by [Leopoldo Todisco](https://github.com/leotodisco)
 
 ---
 
+## 🧪 Sviluppo e test
+
+**Preparazione** (una volta per computer)
+
+1. Installare Node.js 24 (versione indicata in `.nvmrc`; con nvm: `nvm use`).
+2. Installare le dipendenze: `npm install`.
+3. Al primo avvio i comandi di test scaricano da soli la copia di VS Code (in `.vscode-test/` e
+   `test-resources/`, ignorate da git).
+
+**Comandi**
+
+| Azione | Comando |
+|---|---|
+| Build (genera `dist/extension.js`) | `npm run compile` |
+| Lint | `npm run lint` |
+| Test di unità e integrazione (con lint) | `npm test` |
+| Solo unità / solo integrazione | `npm run test:unit` / `npm run test:integration` |
+| Copertura (report in `coverage/`) | `npx vscode-test --coverage` |
+| Test di sistema (ExTester) | `npm run test:system` |
+
+I test di sistema avviano due server stub al posto dei servizi esterni: OpenAI (indirizzo passato
+all'estensione con `OPENAI_BASE_URL`) e Ollama (porta 11434). **Ollama deve essere chiuso** durante
+i test di sistema: se la porta è occupata il comando si ferma. Non servono chiavi API reali.
+
 ## 🤝 Contributing
 
 Pull requests, suggestions, and contributions are welcome.  
