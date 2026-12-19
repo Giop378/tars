@@ -91,6 +91,9 @@ Rif. CR-01
   stub.
 - I test di unità e integrazione si eseguono con `npm test`; quelli di sistema con ExTester, sempre con
   una cartella delle estensioni separata.
+- Le versioni sono fissate per tutto il progetto: Node.js 24 (`.nvmrc`), VS Code 1.150.0 per tutti i
+  livelli (`.vscode-test.mjs` e `test/system/run.mjs`), ExTester 8.32.0. Non si cambiano senza una
+  decisione del gruppo. Preparazione dell'ambiente e comandi sono nel [README](README.md#-sviluppo-e-test).
 
 ## Tag
 

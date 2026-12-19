@@ -16,3 +16,7 @@ node_modules/**
 esbuild.js
 .vscode/**
 test/**
+test-resources/**
+coverage/**
+.nvmrc
+CONTRIBUTING.md

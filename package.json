@@ -79,18 +79,23 @@
     "vscode:prepublish": "npm run package",
     "package": "node esbuild.js --production",
     "lint": "eslint .",
-    "pretest": "npm run lint",
-    "test": "vscode-test"
+    "pretest": "npm run lint && npm run compile",
+    "test": "vscode-test",
+    "test:unit": "vscode-test --label unit",
+    "test:integration": "vscode-test --label integration",
+    "test:system": "node test/system/run.mjs"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "20.x",
     "@types/vscode": "^1.97.0",
-    "@vscode/test-cli": "^0.0.10",
-    "@vscode/test-electron": "^2.4.1",
+    "@vscode/test-cli": "^0.0.16",
+    "@vscode/test-electron": "^4.0.0",
     "@xenova/transformers": "^2.17.2",
     "esbuild": "^0.25.12",
-    "eslint": "^9.19.0"
+    "eslint": "^9.19.0",
+    "sinon": "^22.1.0",
+    "vscode-extension-tester": "8.32.0"
   },
   "dependencies": {
     "@huggingface/inference": "^2.8.1",

@@ -43,4 +43,4 @@ Solo per l'ultima PR di una Change Request:
 
 - [ ] Commit con il riferimento finale (`Rif. CR-0N`, `Rif. TI-NN`, `Rif. #N`) come in `CONTRIBUTING.md`
 - [ ] Nessuna chiave API o dato personale nel codice, nei test o nei log
-- [ ] `dist/` e `.vsix` aggiornati solo se previsto
+- [ ] Nessun file generato nel commit (`dist/`, `.vsix`, `coverage/`)

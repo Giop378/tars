@@ -6,3 +6,11 @@ node_modules
 *.pdf
 **/explanationCache.json
 explanationCache.json
+
+# Bundle generato da esbuild (npm run compile)
+dist/
+
+# Risorse e risultati dei test
+test-resources/
+coverage/
+*.vsix
