@@ -126,13 +126,16 @@ MIT © 2025 — Created by [Leopoldo Todisco](https://github.com/leotodisco)
 3. Al primo avvio i comandi di test scaricano da soli la copia di VS Code (in `.vscode-test/` e
    `test-resources/`, ignorate da git).
 
+Il bundle `dist/extension.js` non è versionato: si genera con `npm run compile`, da eseguire prima
+di avviare l'estensione con F5 (`npm test` e `npm run test:system` compilano da soli).
+
 **Comandi**
 
 | Azione | Comando |
 |---|---|
 | Build (genera `dist/extension.js`) | `npm run compile` |
 | Lint | `npm run lint` |
-| Test di unità e integrazione (con lint) | `npm test` |
+| Test di unità e integrazione (con lint e build) | `npm test` |
 | Solo unità / solo integrazione | `npm run test:unit` / `npm run test:integration` |
 | Copertura (report in `coverage/`) | `npx vscode-test --coverage` |
 | Test di sistema (ExTester) | `npm run test:system` |

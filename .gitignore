@@ -7,6 +7,9 @@ node_modules
 **/explanationCache.json
 explanationCache.json
 
+# Bundle generato da esbuild (npm run compile)
+dist/
+
 # Risorse e risultati dei test
 test-resources/
 coverage/
