@@ -1,6 +1,8 @@
 import globals from "globals";
 
 export default [{
+    ignores: ["dist/**", ".vscode-test/**", "test-resources/**", "coverage/**"],
+}, {
     files: ["**/*.js"],
     languageOptions: {
         globals: {

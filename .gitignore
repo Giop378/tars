@@ -6,3 +6,8 @@ node_modules
 *.pdf
 **/explanationCache.json
 explanationCache.json
+
+# Risorse e risultati dei test
+test-resources/
+coverage/
+*.vsix
