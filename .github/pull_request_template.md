@@ -9,6 +9,7 @@
 - Parte di: <!-- #N, issue a cui contribuisce senza chiuderle -->
 - Difetti corretti in questo ramo: <!-- TI-NN, uno per riga, oppure nessuno -->
 - Difetti noti risolti dalla CR: <!-- TI-NN, uno per riga, oppure nessuno -->
+- Difetti noti rilevati e non corretti: <!-- TI-NN → CR-0N, uno per riga, oppure nessuno -->
 
 ## Modifiche principali
 
@@ -33,6 +34,16 @@ Solo per l'ultima PR di una Change Request:
 - [ ] Nessuna regressione aperta
 
 <!-- Esiti, casi di test aggiunti (UT-NN, IT-NN, TC_NN) ed eventuali incident registrati. -->
+
+## Incident
+
+<!-- Una riga per ogni test fallito, qualunque sia la causa; altrimenti scrivere "nessuno".
+Causa: difetto del sistema, errore nel test o problema d'ambiente.
+Esito: corretto nel commit <hash>, difetto noto della CR-0N, test corretto, ambiente sistemato. -->
+
+| ID | Test | Risultato atteso | Risultato ottenuto | Causa | Esito |
+|---|---|---|---|---|---|
+| TI-NN | UT-NN / IT-NN / TC_NN |  |  |  |  |
 
 ## Documentazione
 
