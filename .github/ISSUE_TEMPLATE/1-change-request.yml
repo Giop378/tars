@@ -45,7 +45,6 @@ body:
         - [ ] Test della modifica aggiunti o aggiornati e superati
         - [ ] Regressione eseguita: intera suite rieseguita e confrontata con la versione accettata precedente
         - [ ] Nessuna regressione aperta
-        - [ ] Tag git della versione accettata creato
     validations:
       required: true
   - type: textarea
@@ -57,3 +56,5 @@ body:
     id: note
     attributes:
       label: Note
+      value: |
+        Dopo il merge dell'ultima PR della CR: creare il tag git della versione accettata (`cr-0N`).

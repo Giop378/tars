@@ -51,4 +51,4 @@ body:
         - [ ] Matrice di tracciabilità test-moduli aggiornata
         - [ ] Suite eseguita ed esiti registrati
         - [ ] Branch coverage confrontata con le soglie del Test Plan e function coverage riportata (unità e integrazione)
-        - [ ] Un incident (TI-NN) aperto per ogni test fallito
+        - [ ] Ogni test fallito registrato come incident (TI-NN) e valutato: se è un difetto, corretto in questo ramo con un commit che cita il TI-NN, oppure lasciato come difetto noto se è già previsto da una CR
