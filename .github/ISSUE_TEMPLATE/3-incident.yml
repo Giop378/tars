@@ -1,0 +1,109 @@
+name: Test incident
+description: Registra un test fallito, qualunque ne sia la causa, come previsto dal Test Plan.
+title: "[TI-NN] "
+labels: ["incident"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ogni fallimento ha un incident report nel Pre-Modification o nel Post-Modification Test Report.
+        Questa issue ne raccoglie i dati: sostituisci `NN` nel titolo con il numero dell'incident.
+        Se il difetto viene corretto, la correzione va fatta nello stesso ramo in cui è stato trovato,
+        con un commit dedicato che cita il TI-NN, e la PR di quel ramo la elenca tra i difetti corretti.
+
+  # 1. Informazioni generali
+  - type: dropdown
+    id: fase
+    attributes:
+      label: Fase
+      options:
+        - Pre-modifica
+        - Post-modifica
+    validations:
+      required: true
+  - type: dropdown
+    id: livello
+    attributes:
+      label: Livello del test
+      options:
+        - Unità (UT-NN)
+        - Integrazione (IT-NN)
+        - Sistema (TC_NN)
+    validations:
+      required: true
+  - type: input
+    id: test
+    attributes:
+      label: File di test e caso di test
+      placeholder: test/unit/utils/cache.test.js — UT-03
+    validations:
+      required: true
+
+  # 2. Descrizione
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema
+      description: Descrizione sintetica del fallimento.
+    validations:
+      required: true
+  - type: textarea
+    id: atteso
+    attributes:
+      label: Comportamento atteso
+    validations:
+      required: true
+  - type: textarea
+    id: osservato
+    attributes:
+      label: Comportamento osservato
+      description: Includi messaggi di errore o log (senza chiavi API).
+      render: text
+    validations:
+      required: true
+
+  # 3. Risoluzione
+  - type: dropdown
+    id: causa
+    attributes:
+      label: Causa
+      description: Un difetto del sistema contraddice un'intenzione riconoscibile nel codice o nella documentazione.
+      options:
+        - Da analizzare
+        - Difetto del sistema
+        - Errore nel test
+        - Problema dell'ambiente
+    validations:
+      required: true
+  - type: textarea
+    id: evidenza
+    attributes:
+      label: Evidenza della causa
+      description: Per un difetto del sistema, l'intenzione contraddetta (messaggio, commento, uso del risultato).
+  - type: dropdown
+    id: stato
+    attributes:
+      label: Stato
+      options:
+        - Aperto
+        - Risolto
+        - Difetto noto (lo risolve una Change Request)
+    validations:
+      required: true
+  - type: input
+    id: cr
+    attributes:
+      label: Change Request che lo risolverà
+      description: Solo per i difetti noti.
+      placeholder: CR-03
+  - type: textarea
+    id: componenti
+    attributes:
+      label: Componenti coinvolte
+      placeholder: |
+        - src/utils/cache.js
+  - type: textarea
+    id: soluzione
+    attributes:
+      label: Pianificazione e soluzione
+      description: Intervento previsto o realizzato, con il riferimento al commit.
