@@ -1,0 +1,62 @@
+name: Attività di Change Request
+description: Un'attività di implementazione legata a una delle CR approvate (CR-01…CR-04).
+title: "[CR-0X] "
+labels: ["implementazione"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Usa questo modulo per una parte di lavoro su una CR. La descrizione completa della CR
+        è nel documento Change Requests.
+        Ricordati di indicare la CR nel titolo (es. `[CR-01]`) e di scegliere la milestone.
+  - type: dropdown
+    id: cr
+    attributes:
+      label: Change Request
+      options:
+        - CR-01 — Astrazione dell'accesso ai modelli e rimozione del codice inutilizzato
+        - CR-02 — LLM open-weight in locale tramite Ollama
+        - CR-03 — Servizi compatibili con l'API OpenAI
+        - CR-04 — Barra laterale, questionario e redesign della configurazione
+    validations:
+      required: true
+  - type: textarea
+    id: obiettivo
+    attributes:
+      label: Obiettivo
+      description: Cosa deve essere vero quando l'attività è chiusa.
+    validations:
+      required: true
+  - type: textarea
+    id: impatto
+    attributes:
+      label: Moduli coinvolti (impact analysis)
+      description: File o package che si prevede di modificare, creare o rimuovere.
+      placeholder: |
+        - src/agent/agent.js (modifica)
+        - src/commands/configureTarsCommand.js (modifica)
+        - src/utils/cache.js (modifica)
+  - type: textarea
+    id: criteri
+    attributes:
+      label: Criteri di accettazione
+      value: |
+        - [ ] 
+        - [ ] Test della modifica aggiunti o aggiornati e superati
+        - [ ] Regressione eseguita: intera suite rieseguita e confrontata con la versione accettata precedente
+        - [ ] Nessuna regressione aperta
+
+        Convenzioni di commit e branch: `CONTRIBUTING.md`.
+    validations:
+      required: true
+  - type: textarea
+    id: dipendenze
+    attributes:
+      label: Dipendenze
+      description: Issue o CR da completare prima (es. "dopo #12", "richiede CR-01") e difetti noti (TI-NN) che questa attività risolve.
+  - type: textarea
+    id: note
+    attributes:
+      label: Note
+      value: |
+        Dopo il merge dell'ultima PR della CR: creare il tag git della versione accettata (`cr-0N`).

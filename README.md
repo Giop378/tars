@@ -121,3 +121,5 @@ MIT © 2025 — Created by [Leopoldo Todisco](https://github.com/leotodisco)
 
 Pull requests, suggestions, and contributions are welcome.  
 Feel free to open issues to propose ideas or report bugs!
+
+Le regole di lavoro del gruppo (flusso issue → branch → pull request, convenzione dei commit, test e difetti) sono in [CONTRIBUTING.md](CONTRIBUTING.md).

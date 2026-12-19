@@ -1,0 +1,19 @@
+name: Attività generica
+description: Configurazione, manutenzione del repository o altro lavoro non legato a una CR o a un test.
+title: "[TASK] "
+labels: ["task"]
+body:
+  - type: textarea
+    id: descrizione
+    attributes:
+      label: Descrizione
+    validations:
+      required: true
+  - type: textarea
+    id: completamento
+    attributes:
+      label: Quando è completata
+      value: |
+        - [ ] 
+
+        Convenzioni di commit e branch: `CONTRIBUTING.md`.

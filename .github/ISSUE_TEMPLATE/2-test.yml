@@ -1,0 +1,56 @@
+name: Attività di test
+description: Progettazione o esecuzione di casi di test, pre-modifica o post-modifica.
+title: "[TEST] "
+labels: ["test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        I test vanno in `test/unit/<package>/`, `test/integration/` o `test/system/` e riportano nel nome
+        il proprio identificativo: `UT-NN` (unità), `IT-NN` (integrazione), `TC_NN` (sistema).
+  - type: dropdown
+    id: fase
+    attributes:
+      label: Fase
+      options:
+        - Pre-modifica (Pre-Modification Test Specification / Test Report)
+        - Post-modifica (Post-Modification Test Specification / Test Report)
+    validations:
+      required: true
+  - type: dropdown
+    id: livello
+    attributes:
+      label: Livello di test
+      multiple: true
+      options:
+        - Unità
+        - Integrazione
+        - Sistema
+        - Regressione
+    validations:
+      required: true
+  - type: input
+    id: cr
+    attributes:
+      label: CR collegata
+      description: Lascia vuoto per i test sul sistema originale.
+      placeholder: CR-01
+  - type: textarea
+    id: ambito
+    attributes:
+      label: Ambito
+      description: Moduli, funzionalità o requisiti da coprire.
+    validations:
+      required: true
+  - type: textarea
+    id: completamento
+    attributes:
+      label: Criteri di completamento
+      value: |
+        - [ ] Casi di test implementati nella suite
+        - [ ] Matrice di tracciabilità test-moduli aggiornata
+        - [ ] Suite eseguita ed esiti registrati
+        - [ ] Branch coverage confrontata con le soglie del Test Plan e function coverage riportata (unità e integrazione)
+        - [ ] Ogni test fallito registrato come incident (TI-NN) e valutato: se è un difetto, corretto in questo ramo con un commit che cita il TI-NN, oppure lasciato come difetto noto se è già previsto da una CR
+
+        Convenzioni di commit e branch: `CONTRIBUTING.md`.
