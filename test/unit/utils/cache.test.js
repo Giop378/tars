@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const sinon = require('sinon');
-const { percorsoSorgente, ricaricaModulo } = require('../helpers');
+const { percorsoSorgente, ricaricaModulo, catturaConsole } = require('../helpers');
 
 // Il modulo salva la cache accanto a sé, in src/utils/explanationCache.json.
 const FILE_CACHE = path.join(path.dirname(percorsoSorgente('utils/cache.js')), 'explanationCache.json');
@@ -71,11 +71,12 @@ suite('utils/cache.js', () => {
 		assert.deepStrictEqual(cache.getCachedExplanation('codice B'), spiegazione);
 	});
 
-	test('UT-05 con un file di cache non valido parte da una cache vuota senza errori', () => {
+	test('UT-05 con un file di cache non valido avvisa e parte da una cache vuota senza errori', async () => {
 		fs.writeFileSync(FILE_CACHE, '{ non è JSON', 'utf-8');
 
-		assert.doesNotThrow(() => { cache = ricaricaModulo('utils/cache.js'); });
+		const righe = await catturaConsole(() => { cache = ricaricaModulo('utils/cache.js'); });
 
+		assert.ok(righe.some((r) => r.metodo === 'warn' && r.testo.includes('Failed to parse cache file')));
 		assert.strictEqual(cache.getCachedExplanation('codice B'), undefined);
 		// La cache resta utilizzabile: il primo salvataggio riscrive un file valido.
 		cache.storeExplanation('codice B', [{ text: 'x', description: 'y' }]);
