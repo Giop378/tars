@@ -190,6 +190,10 @@ function findLooseMatchIndex(documentText, matchText) {
 
         // Trova la posizione originale nel documentText corrispondente a semanticIndex
         let docIndex = 0;
+        // Salta gli spazi iniziali, che compressWhitespace elimina con trim()
+        while (docIndex < documentText.length && normalizeChar(documentText[docIndex]) === ' ') {
+            docIndex++;
+        }
         let normIndex = 0;
 
         while (docIndex < documentText.length && normIndex < semanticIndex) {
