@@ -47,9 +47,63 @@ async function catturaConsole(fn) {
 	return righe;
 }
 
+/**
+ * Contesto finto dell'estensione: globalState è un archivio in memoria con le stesse operazioni
+ * usate da TARS (get, update, keys). Si può partire da valori iniziali.
+ * @param {Object<string, any>} iniziale
+ */
+function creaContestoFinto(iniziale = {}) {
+	const dati = new Map(Object.entries(iniziale));
+	return {
+		globalState: {
+			get: (chiave, predefinito) => (dati.has(chiave) ? dati.get(chiave) : predefinito),
+			update: async (chiave, valore) => {
+				if (valore === undefined) {
+					dati.delete(chiave);
+				} else {
+					dati.set(chiave, valore);
+				}
+			},
+			keys: () => [...dati.keys()],
+		},
+		subscriptions: [],
+	};
+}
+
+/**
+ * Sostituisce la creazione dei pannelli Webview: ogni pannello finto conserva gli argomenti di
+ * creazione, l'HTML impostato e la funzione che riceve i messaggi (ricevi), così il test può
+ * simulare il pulsante di salvataggio inviando lo stesso messaggio del pannello reale.
+ * @param {import('sinon')} sinon
+ * @param {typeof import('vscode')} vscode
+ * @returns {Array<object>} pannelli creati
+ */
+function stubPannelli(sinon, vscode) {
+	const pannelli = [];
+	sinon.stub(vscode.window, 'createWebviewPanel').callsFake((...argomenti) => {
+		const pannello = {
+			argomenti,
+			ricevi: undefined,
+			webview: {
+				html: '',
+				onDidReceiveMessage(funzione) {
+					pannello.ricevi = funzione;
+					return { dispose() {} };
+				},
+			},
+			dispose() {},
+		};
+		pannelli.push(pannello);
+		return pannello;
+	});
+	return pannelli;
+}
+
 module.exports = {
 	RADICE,
 	percorsoSorgente,
 	ricaricaModulo,
 	catturaConsole,
+	creaContestoFinto,
+	stubPannelli,
 };
