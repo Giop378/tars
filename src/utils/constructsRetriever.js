@@ -218,7 +218,7 @@ function extractImports(document) {
 	let imports = [];
 
 	if (language === "python") {
-		const regex = /(?:import|from)\s+([\w\.]+)/g;
+		const regex = /^\s*(?:import|from)\s+([\w\.]+)/gm;
 		let match;
 		while ((match = regex.exec(text)) !== null) {
 			const module = match[1];
