@@ -1,10 +1,9 @@
-// Test di unità di src/utils/extensionUtils.js (UT-17 – UT-28).
+// Test di unità di src/utils/extensionUtils.js (UT-11 – UT-21).
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
 const {
 	normalizeOutputStructure,
-	getMaxLineLength,
 	createDecorationType,
 	decorateExplanation,
 	extensionState,
@@ -39,7 +38,7 @@ suite('utils/extensionUtils.js', () => {
 		decoratedIndexes.length = 0;
 	});
 
-	test('UT-17 normalizeOutputStructure restituisce sempre un array', () => {
+	test('UT-11 normalizeOutputStructure restituisce sempre un array', () => {
 		const lista = [{ text: 'a', description: 'b' }];
 		const singolo = { text: 'a', description: 'b' };
 
@@ -49,14 +48,7 @@ suite('utils/extensionUtils.js', () => {
 		assert.deepStrictEqual(normalizeOutputStructure(undefined), []);
 	});
 
-	test('UT-18 getMaxLineLength restituisce la lunghezza della riga più lunga nell\'intervallo', async () => {
-		const documento = await apriDocumento('a\nabcd\nab');
-
-		assert.strictEqual(getMaxLineLength(documento, 0, 2), 4);
-		assert.strictEqual(getMaxLineLength(documento, 0, 0), 1);
-	});
-
-	test('UT-19 createDecorationType con tema scuro o ad alto contrasto usa il testo grigio', () => {
+	test('UT-12 createDecorationType con tema scuro o ad alto contrasto usa il testo grigio', () => {
 		intercettaDecorazioni();
 
 		for (const kind of [vscode.ColorThemeKind.Dark, vscode.ColorThemeKind.HighContrast]) {
@@ -74,14 +66,14 @@ suite('utils/extensionUtils.js', () => {
 		}
 	});
 
-	test('UT-20 createDecorationType con tema chiaro usa il testo nero', () => {
+	test('UT-13 createDecorationType con tema chiaro usa il testo nero', () => {
 		intercettaDecorazioni();
 		impostaTema(vscode.ColorThemeKind.Light);
 
 		assert.strictEqual(createDecorationType('spiegazione', 'red').opzioni.after.color, 'black');
 	});
 
-	test('UT-21 decorateExplanation non decora nulla se il codice non è nel documento', async () => {
+	test('UT-14 decorateExplanation non decora nulla se il codice non è nel documento', async () => {
 		intercettaDecorazioni();
 		const documento = await apriDocumento('let a = 1;');
 		const editor = creaEditorFinto();
@@ -91,7 +83,7 @@ suite('utils/extensionUtils.js', () => {
 		assert.strictEqual(editor.setDecorations.callCount, 0);
 	});
 
-	test('UT-22 decorateExplanation divide la spiegazione sulle righe del blocco, allineata a destra del codice', async () => {
+	test('UT-15 decorateExplanation divide la spiegazione sulle righe del blocco, allineata a destra del codice', async () => {
 		intercettaDecorazioni();
 		const codice = 'if (ok) {\n  fai();\n}';
 		const documento = await apriDocumento(codice);
@@ -116,7 +108,7 @@ suite('utils/extensionUtils.js', () => {
 		});
 	});
 
-	test('UT-23 decorateExplanation usa il giallo per gli elementi con indice pari', async () => {
+	test('UT-16 decorateExplanation usa il giallo per gli elementi con indice pari', async () => {
 		intercettaDecorazioni();
 		const documento = await apriDocumento('return x;');
 		const elemento = { text: 'return x;', description: 'Restituisce x' };
@@ -126,7 +118,7 @@ suite('utils/extensionUtils.js', () => {
 		assert.strictEqual(decorazione.type.opzioni.borderColor, GIALLO);
 	});
 
-	test('UT-24 decorateExplanation decora tutte le righe del blocco anche con una spiegazione più corta', async () => {
+	test('UT-17 decorateExplanation decora tutte le righe del blocco anche con una spiegazione più corta', async () => {
 		intercettaDecorazioni();
 		const codice = 'a();\nb();\nc();';
 		const documento = await apriDocumento(codice);
@@ -139,7 +131,7 @@ suite('utils/extensionUtils.js', () => {
 		assert.strictEqual(decorazioni[2].type.opzioni.after.contentText.trim(), '');
 	});
 
-	test('UT-25 decorateExplanation trova il codice anche se spazi e a capo sono diversi da quelli del documento', async () => {
+	test('UT-18 decorateExplanation trova il codice anche se spazi e a capo sono diversi da quelli del documento', async () => {
 		intercettaDecorazioni();
 		const documento = await apriDocumento('const  a =\n    1;');
 		const testoModello = 'const a = 1;';
@@ -149,7 +141,7 @@ suite('utils/extensionUtils.js', () => {
 		assert.deepStrictEqual(decorazioni.map((d) => d.range.start.line), [0, 1]);
 	});
 
-	test('UT-26 decorateExplanation decora ogni occorrenza del codice nel documento', async () => {
+	test('UT-19 decorateExplanation decora ogni occorrenza del codice nel documento', async () => {
 		intercettaDecorazioni();
 		const documento = await apriDocumento('x++;\ny();\nx++;');
 
@@ -158,7 +150,7 @@ suite('utils/extensionUtils.js', () => {
 		assert.deepStrictEqual(decorazioni.map((d) => d.range.start.line), [0, 2]);
 	});
 
-	test('UT-27 decorateExplanation non decora di nuovo una posizione già decorata', async () => {
+	test('UT-20 decorateExplanation non decora di nuovo una posizione già decorata', async () => {
 		intercettaDecorazioni();
 		const documento = await apriDocumento('return x;');
 		const elemento = { text: 'return x;', description: 'Restituisce x' };
@@ -168,7 +160,7 @@ suite('utils/extensionUtils.js', () => {
 		assert.deepStrictEqual(decorateExplanation(creaEditorFinto(), documento, elemento, 1, elemento.text), []);
 	});
 
-	test('UT-28 decorateExplanation decora la riga giusta in un documento che inizia con righe vuote', async () => {
+	test('UT-21 decorateExplanation decora la riga giusta in un documento che inizia con righe vuote', async () => {
 		intercettaDecorazioni();
 		const documento = await apriDocumento('\n\nfoo();\nbar();');
 

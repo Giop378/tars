@@ -1,4 +1,4 @@
-// Test di unità di src/vectorDB/vectorStore.js (UT-44 – UT-47).
+// Test di unità di src/vectorDB/vectorStore.js (UT-37 – UT-40).
 // Il calcolo degli embedding (Ollama) è sostituito da uno stub che produce vettori fissi.
 const assert = require('assert');
 const sinon = require('sinon');
@@ -34,7 +34,7 @@ suite('vectorDB/vectorStore.js', () => {
 		sinon.restore();
 	});
 
-	test('UT-44 addDocuments calcola gli embedding del testo di tutti i documenti', async () => {
+	test('UT-37 addDocuments calcola gli embedding del testo di tutti i documenti', async () => {
 		const { documenti } = stubEmbedding();
 
 		await addDocuments(DOCUMENTI);
@@ -42,7 +42,7 @@ suite('vectorDB/vectorStore.js', () => {
 		assert.ok(documenti.calledOnceWithExactly(DOCUMENTI.map((d) => d.pageContent)));
 	});
 
-	test('UT-45 retrieveDocuments restituisce i 3 documenti più simili come coppie [documento, punteggio] in ordine decrescente', async () => {
+	test('UT-38 retrieveDocuments restituisce i 3 documenti più simili come coppie [documento, punteggio] in ordine decrescente', async () => {
 		const { query } = stubEmbedding();
 		await addDocuments(DOCUMENTI);
 
@@ -58,13 +58,13 @@ suite('vectorDB/vectorStore.js', () => {
 		assert.deepStrictEqual(punteggi, [...punteggi].sort((a, b) => b - a));
 	});
 
-	test('UT-46 retrieveDocuments su un archivio vuoto restituisce un array vuoto', async () => {
+	test('UT-39 retrieveDocuments su un archivio vuoto restituisce un array vuoto', async () => {
 		stubEmbedding();
 
 		assert.deepStrictEqual(await retrieveDocuments('cache'), []);
 	});
 
-	test('UT-47 flushDB svuota l\'archivio', async () => {
+	test('UT-40 flushDB svuota l\'archivio', async () => {
 		stubEmbedding();
 		await addDocuments(DOCUMENTI);
 

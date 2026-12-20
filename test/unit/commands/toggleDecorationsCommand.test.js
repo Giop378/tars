@@ -1,4 +1,4 @@
-// Test di unità di src/commands/toggleDecorationsCommand.js (UT-59 – UT-62).
+// Test di unità di src/commands/toggleDecorationsCommand.js (UT-50 – UT-53).
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -19,7 +19,7 @@ suite('commands/toggleDecorationsCommand.js', () => {
 		extensionState.decorationsVisible = true;
 	});
 
-	test('UT-59 senza un editor attivo non fa nulla', () => {
+	test('UT-50 senza un editor attivo non fa nulla', () => {
 		impostaEditor(undefined);
 		extensionState.decorations = [...DECORAZIONI];
 
@@ -28,7 +28,7 @@ suite('commands/toggleDecorationsCommand.js', () => {
 		assert.strictEqual(extensionState.decorationsVisible, true);
 	});
 
-	test('UT-60 senza decorazioni non fa nulla', () => {
+	test('UT-51 senza decorazioni non fa nulla', () => {
 		const editor = { setDecorations: sinon.spy() };
 		impostaEditor(editor);
 
@@ -38,7 +38,7 @@ suite('commands/toggleDecorationsCommand.js', () => {
 		assert.strictEqual(extensionState.decorationsVisible, true);
 	});
 
-	test('UT-61 con le decorazioni visibili le nasconde tutte', () => {
+	test('UT-52 con le decorazioni visibili le nasconde tutte', () => {
 		const editor = { setDecorations: sinon.spy() };
 		impostaEditor(editor);
 		extensionState.decorations = [...DECORAZIONI];
@@ -50,7 +50,7 @@ suite('commands/toggleDecorationsCommand.js', () => {
 		assert.strictEqual(extensionState.decorationsVisible, false);
 	});
 
-	test('UT-62 con le decorazioni nascoste le mostra di nuovo nelle loro posizioni', () => {
+	test('UT-53 con le decorazioni nascoste le mostra di nuovo nelle loro posizioni', () => {
 		const editor = { setDecorations: sinon.spy() };
 		impostaEditor(editor);
 		extensionState.decorations = [...DECORAZIONI];

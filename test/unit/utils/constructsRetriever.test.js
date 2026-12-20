@@ -1,4 +1,4 @@
-// Test di unità di src/utils/constructsRetriever.js (UT-29 – UT-43).
+// Test di unità di src/utils/constructsRetriever.js (UT-22 – UT-36).
 // Il provider dei simboli dell'editor è sostituito da uno stub che restituisce simboli costruiti a
 // mano: il provider reale (server di TypeScript, estensioni dei linguaggi) è lento e non deterministico.
 const assert = require('assert');
@@ -49,14 +49,14 @@ suite('utils/constructsRetriever.js', () => {
 			'const k = 3;',       // 9
 		].join('\n');
 
-		test('UT-29 con un documento nullo restituisce null', async () => {
+		test('UT-22 con un documento nullo restituisce null', async () => {
 			const provider = stubProvider(() => []);
 
 			assert.strictEqual(await findConstructs(null), null);
 			assert.strictEqual(provider.callCount, 0);
 		});
 
-		test('UT-30 se il provider non trova simboli restituisce un array vuoto', async () => {
+		test('UT-23 se il provider non trova simboli restituisce un array vuoto', async () => {
 			const documento = await apriDocumento('// vuoto');
 
 			stubProvider(() => undefined);
@@ -66,14 +66,14 @@ suite('utils/constructsRetriever.js', () => {
 			assert.deepStrictEqual(await findConstructs(documento), []);
 		});
 
-		test('UT-31 se il provider lancia un errore non propaga l\'eccezione', async () => {
+		test('UT-24 se il provider lancia un errore non propaga l\'eccezione', async () => {
 			const documento = await apriDocumento('let a = 1;');
 			stubProvider(() => { throw new Error('provider non disponibile'); });
 
 			assert.strictEqual(await findConstructs(documento), undefined);
 		});
 
-		test('UT-32 di una classe con metodi prende solo la parte dei campi e aggiunge i metodi in coda; una riga singola è presa intera', async () => {
+		test('UT-25 di una classe con metodi prende solo la parte dei campi e aggiunge i metodi in coda; una riga singola è presa intera', async () => {
 			const documento = await apriDocumento(CODICE_JS);
 			stubProvider(() => [
 				simbolo('A', SymbolKind.Class, [0, 0, 5, 1], [
@@ -100,7 +100,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.ok(costrutti[2].range.isEqual(new Range(9, 0, 9, 12)));
 		});
 
-		test('UT-33 una classe senza metodi è presa intera', async () => {
+		test('UT-26 una classe senza metodi è presa intera', async () => {
 			const documento = await apriDocumento('class C {\n  y = 2;\n}');
 			stubProvider(() => [
 				simbolo('C', SymbolKind.Class, [0, 0, 2, 1], [simbolo('y', SymbolKind.Property, [1, 2, 1, 8])]),
@@ -111,7 +111,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.deepStrictEqual([classe.type, classe.sourceCode], ['Class', 'class C {\n  y = 2;\n}']);
 		});
 
-		test('UT-34 un tipo di simbolo non previsto è indicato come Unknown', async () => {
+		test('UT-27 un tipo di simbolo non previsto è indicato come Unknown', async () => {
 			const documento = await apriDocumento('"testo";\n"altro";');
 			stubProvider(() => [simbolo('s', SymbolKind.String, [0, 0, 1, 8])]);
 
@@ -120,7 +120,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.strictEqual(costrutto.type, 'Unknown');
 		});
 
-		test('UT-35 in Python aggiunge in coda il blocco __main__ solo se presente', async () => {
+		test('UT-28 in Python aggiunge in coda il blocco __main__ solo se presente', async () => {
 			const conMain = 'def f():\n    return 1\n\nif __name__ == "__main__":\n    f()\n    print("ok")';
 			const blocco = 'if __name__ == "__main__":\n    f()\n    print("ok")';
 			stubProvider(() => [simbolo('f', SymbolKind.Function, [0, 0, 1, 12])]);
@@ -186,7 +186,7 @@ suite('utils/constructsRetriever.js', () => {
 			});
 		const cercati = (ricerca) => ricerca.getCalls().map((c) => c.args[0]);
 
-		test('UT-36 in JavaScript cerca solo gli import relativi di require e import, aggiungendo .js se manca', async () => {
+		test('UT-29 in JavaScript cerca solo gli import relativi di require e import, aggiungendo .js se manca', async () => {
 			stubProvider(() => []);
 			const ricerca = stubRicerca();
 			const documento = await apriDocumento(
@@ -197,7 +197,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.deepStrictEqual(cercati(ricerca), ['**/mat', '**/mat.js', '**/util.js']);
 		});
 
-		test('UT-37 in Python cerca il file del modulo di import e from', async () => {
+		test('UT-30 in Python cerca il file del modulo di import e from', async () => {
 			stubProvider(() => []);
 			const ricerca = stubRicerca();
 
@@ -206,7 +206,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.deepStrictEqual(cercati(ricerca), ['**/path.py', '**/helper.py']);
 		});
 
-		test('UT-38 in Python, da "from modulo import nome" cerca solo il file del modulo', async () => {
+		test('UT-31 in Python, da "from modulo import nome" cerca solo il file del modulo', async () => {
 			stubProvider(() => []);
 			const ricerca = stubRicerca();
 
@@ -215,7 +215,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.deepStrictEqual(cercati(ricerca), ['**/mod.py']);
 		});
 
-		test('UT-39 in C/C++ considera solo #include tra virgolette; in Java esclude java. e javax.', async () => {
+		test('UT-32 in C/C++ considera solo #include tra virgolette; in Java esclude java. e javax.', async () => {
 			stubProvider(() => []);
 			const ricerca = stubRicerca();
 
@@ -228,7 +228,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.deepStrictEqual(cercati(ricerca), ['**/util.h', '**/vettore.hpp', '**/Modello.java']);
 		});
 
-		test('UT-40 per un linguaggio non gestito non cerca nulla', async () => {
+		test('UT-33 per un linguaggio non gestito non cerca nulla', async () => {
 			stubProvider(() => []);
 			const ricerca = stubRicerca();
 
@@ -236,7 +236,7 @@ suite('utils/constructsRetriever.js', () => {
 			assert.strictEqual(ricerca.callCount, 0);
 		});
 
-		test('UT-41 estrae funzioni (nome senza parametri) e metodi di classi e interfacce, ignorando gli altri simboli', async () => {
+		test('UT-34 estrae funzioni (nome senza parametri) e metodi di classi e interfacce, ignorando gli altri simboli', async () => {
 			stubProvider((uri) => (SIMBOLI[path.basename(uri.fsPath)] || (() => []))());
 			stubRicerca({ 'mat.js': path.join(cartella, 'mat.js') });
 
@@ -249,7 +249,7 @@ suite('utils/constructsRetriever.js', () => {
 			});
 		});
 
-		test('UT-42 file non trovati, non apribili o senza simboli sono saltati e la ricerca prosegue', async () => {
+		test('UT-35 file non trovati, non apribili o senza simboli sono saltati e la ricerca prosegue', async () => {
 			stubProvider((uri) => (SIMBOLI[path.basename(uri.fsPath)] || (() => []))());
 			stubRicerca({
 				'rotto.js': path.join(cartella, 'inesistente.js'),
@@ -267,7 +267,7 @@ suite('utils/constructsRetriever.js', () => {
 	});
 
 	suite('extractAllFunctionsFromClass', () => {
-		test('UT-43 restituisce funzioni e metodi a ogni livello di annidamento; [] per un simbolo non valido', () => {
+		test('UT-36 restituisce funzioni e metodi a ogni livello di annidamento; [] per un simbolo non valido', () => {
 			const interna = simbolo('interna', SymbolKind.Function, [3, 4, 3, 20]);
 			const metodo = simbolo('m', SymbolKind.Method, [2, 2, 4, 3], [interna]);
 			const campo = simbolo('c', SymbolKind.Field, [1, 2, 1, 8]);

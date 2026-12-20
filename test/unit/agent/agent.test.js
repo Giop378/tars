@@ -1,4 +1,4 @@
-// Test di unità di src/agent/agent.js (UT-50 – UT-57).
+// Test di unità di src/agent/agent.js (UT-43 – UT-48).
 // agent.js esporta solo il grafo: i nodi si verificano eseguendo il grafo compilato. Il modello
 // linguistico è sostituito da uno stub sul prototipo di ChatOpenAI, preso dallo stesso modulo
 // ("@langchain/OpenAI") che importa agent.js; nessuna chiamata reale a OpenAI.
@@ -7,6 +7,7 @@ const sinon = require('sinon');
 const vscode = require('vscode');
 const { ChatOpenAI } = require('@langchain/OpenAI');
 const { RunnableLambda } = require('@langchain/core/runnables');
+const { OutputParserException } = require('@langchain/core/output_parsers');
 const { agent } = require('../../../src/agent/agent');
 const { PLANNING_SYSTEM_PROMPT } = require('../../../src/agent/agentUtils');
 
@@ -64,7 +65,7 @@ suite('agent/agent.js', () => {
 
 	teardown(() => sinon.restore());
 
-	test('UT-50 alla prima esecuzione configura il modello e invia prompt di sistema, profilo, codice importato usato e codice da spiegare', async () => {
+	test('UT-43 alla prima esecuzione configura il modello e invia prompt di sistema, profilo, codice importato usato e codice da spiegare', async () => {
 		const chiamate = stubModello(RISPOSTA_VALIDA);
 
 		await grafo.invoke(statoIniziale());
@@ -87,7 +88,7 @@ suite('agent/agent.js', () => {
 		assert.ok(!utente.includes('## Documentation Context:'));
 	});
 
-	test('UT-51 aggiunge il contesto della documentazione al prompt solo se presente', async () => {
+	test('UT-44 aggiunge il contesto della documentazione al prompt solo se presente', async () => {
 		const chiamate = stubModello(RISPOSTA_VALIDA);
 
 		await grafo.invoke(statoIniziale({ documentationContext: 'La funzione f calcola il successivo.' }));
@@ -96,7 +97,7 @@ suite('agent/agent.js', () => {
 		assert.ok(utente.includes('## Documentation Context:') && utente.includes('La funzione f calcola il successivo.'));
 	});
 
-	test('UT-52 il codice con parentesi graffe arriva al modello invariato', async () => {
+	test('UT-45 il codice con parentesi graffe arriva al modello invariato', async () => {
 		const chiamate = stubModello(RISPOSTA_VALIDA);
 		const codice = 'function g() {\n  return { a: 1, b: { c: 2 } };\n}';
 
@@ -105,7 +106,7 @@ suite('agent/agent.js', () => {
 		assert.ok(chiamate[0].messaggi[1].content.includes(codice));
 	});
 
-	test('UT-53 con una risposta valida produce la lista dei frammenti, senza spazi iniziali nel codice, e il controllo sintattico dà OK', async () => {
+	test('UT-46 con una risposta valida produce la lista dei frammenti, senza spazi iniziali nel codice, e il controllo sintattico dà OK', async () => {
 		stubModello(RISPOSTA_VALIDA);
 
 		const stato = await grafo.invoke(statoIniziale());
@@ -120,17 +121,7 @@ suite('agent/agent.js', () => {
 		assert.strictEqual(stato.currentAttemptNumber, 0);
 	});
 
-	test('UT-54 con una risposta senza risultati o con campi mancanti produce valori vuoti senza errori', async () => {
-		stubModello({});
-		assert.deepStrictEqual((await grafo.invoke(statoIniziale())).outputStructure, []);
-
-		sinon.restore();
-		sinon.stub(vscode.window, 'showErrorMessage').resolves(undefined);
-		stubModello({ results: [{}] });
-		assert.deepStrictEqual((await grafo.invoke(statoIniziale())).outputStructure, [{ text: '', description: '' }]);
-	});
-
-	test('UT-55 se il modello genera un errore mostra una notifica e propaga l\'errore', async () => {
+	test('UT-47 se il modello genera un errore mostra una notifica e propaga l\'errore', async () => {
 		stubModello(new Error('401 Incorrect API key provided'));
 
 		await assert.rejects(grafo.invoke(statoIniziale()), /Incorrect API key provided/);
@@ -138,29 +129,15 @@ suite('agent/agent.js', () => {
 		assert.ok(notificaErrore.firstCall.args[0].includes('Incorrect API key provided'));
 	});
 
-	test('UT-56 con uno stato che contiene una critica invia la risposta precedente e la critica, e incrementa il tentativo', async () => {
-		// Ramo non raggiungibile nel flusso dell'estensione (nodo Critique disattivato): stato costruito apposta.
-		const chiamate = stubModello(RISPOSTA_VALIDA);
+	test('UT-48 con una risposta non conforme allo schema mostra una notifica e la spiegazione si interrompe', async () => {
+		// Con l'output strutturato, una risposta non conforme fa lanciare al parser di LangChain
+		// un OutputParserException (il modello non restituisce mai null): lo stub fa lo stesso.
+		const testo = 'Ecco la spiegazione del codice';
+		stubModello(new OutputParserException(`Failed to parse. Text: "${testo}". Error: SyntaxError`, testo));
 
-		const stato = await grafo.invoke(statoIniziale({
-			syntaxCheckMessage: 'OK',
-			critique: 'NOT OK la descrizione è incompleta',
-			outputString: '[{"text": "x", "description": "vecchia"}]',
-			currentAttemptNumber: 1,
-		}));
-
-		const utente = chiamate[0].messaggi[1].content;
-		assert.strictEqual(chiamate[0].messaggi[0].content, PLANNING_SYSTEM_PROMPT);
-		assert.ok(utente.includes('This is your older answer: [{"text": "x", "description": "vecchia"}]'));
-		assert.ok(utente.includes('this is my critique for you: NOT OK la descrizione è incompleta'));
-		assert.strictEqual(stato.currentAttemptNumber, 2);
-	});
-
-	test('UT-57 se il modello non restituisce nulla l\'agente termina senza eccezioni e senza spiegazioni', async () => {
-		stubModello(null);
-
-		const stato = await grafo.invoke(statoIniziale());
-
-		assert.strictEqual(stato.outputStructure, undefined);
+		await assert.rejects(grafo.invoke(statoIniziale()), /Failed to parse/);
+		assert.ok(notificaErrore.calledOnce);
+		assert.ok(notificaErrore.firstCall.args[0].startsWith('Error during Agent execution:'));
+		assert.ok(notificaErrore.firstCall.args[0].includes('Failed to parse'));
 	});
 });

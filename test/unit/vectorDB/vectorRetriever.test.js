@@ -1,4 +1,4 @@
-// Test di unità di src/vectorDB/vectorRetriever.js (UT-48 – UT-49).
+// Test di unità di src/vectorDB/vectorRetriever.js (UT-41 – UT-42).
 // retrieve importa retrieveDocuments per destrutturazione: non si può sostituire, quindi si
 // sostituisce il calcolo degli embedding (oggetto condiviso) da cui dipende.
 const assert = require('assert');
@@ -15,7 +15,7 @@ suite('vectorDB/vectorRetriever.js', () => {
 		sinon.restore();
 	});
 
-	test('UT-48 retrieve restituisce i frammenti di documentazione più simili alla richiesta', async () => {
+	test('UT-41 retrieve restituisce i frammenti di documentazione più simili alla richiesta', async () => {
 		sinon.stub(embeddings, 'embedDocuments').callsFake(async (testi) => testi.map(vettore));
 		sinon.stub(embeddings, 'embedQuery').callsFake(async (testo) => vettore(testo));
 		await addDocuments([
@@ -29,7 +29,7 @@ suite('vectorDB/vectorRetriever.js', () => {
 		assert.strictEqual(risultati[0][0].pageContent, 'Descrizione della cache');
 	});
 
-	test('UT-49 retrieve restituisce un array vuoto se il calcolo degli embedding fallisce', async () => {
+	test('UT-42 retrieve restituisce un array vuoto se il calcolo degli embedding fallisce', async () => {
 		sinon.stub(embeddings, 'embedQuery').rejects(new Error('Ollama non raggiungibile'));
 
 		assert.deepStrictEqual(await retrieve('cache'), []);

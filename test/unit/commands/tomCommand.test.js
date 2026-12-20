@@ -1,4 +1,4 @@
-// Test di unità di src/commands/tomCommand.js (UT-70 – UT-76).
+// Test di unità di src/commands/tomCommand.js (UT-60 – UT-66).
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -29,7 +29,7 @@ suite('commands/tomCommand.js', () => {
 
 	teardown(() => sinon.restore());
 
-	test('UT-70 senza profilo apre il questionario con le sette domande', () => {
+	test('UT-60 senza profilo apre il questionario con le sette domande', () => {
 		const pannelli = stubPannelli(sinon, vscode);
 
 		runTomQuiz(creaContestoFinto());
@@ -42,7 +42,7 @@ suite('commands/tomCommand.js', () => {
 		}
 	});
 
-	test('UT-71 al salvataggio memorizza le risposte nel profilo e conferma all\'utente', async () => {
+	test('UT-61 al salvataggio memorizza le risposte nel profilo e conferma all\'utente', async () => {
 		const pannelli = stubPannelli(sinon, vscode);
 		const contesto = creaContestoFinto();
 		runTomQuiz(contesto);
@@ -53,7 +53,7 @@ suite('commands/tomCommand.js', () => {
 		assert.ok(informazione.calledOnceWithExactly('Configuration saved successfully!'));
 	});
 
-	test('UT-72 un messaggio di altro tipo dal questionario è ignorato', async () => {
+	test('UT-62 un messaggio di altro tipo dal questionario è ignorato', async () => {
 		const pannelli = stubPannelli(sinon, vscode);
 		const contesto = creaContestoFinto();
 		runTomQuiz(contesto);
@@ -64,7 +64,7 @@ suite('commands/tomCommand.js', () => {
 		assert.strictEqual(informazione.callCount, 0);
 	});
 
-	test('UT-73 con un profilo già configurato non riapre il questionario e lo comunica', () => {
+	test('UT-63 con un profilo già configurato non riapre il questionario e lo comunica', () => {
 		const pannelli = stubPannelli(sinon, vscode);
 
 		runTomQuiz(creaContestoFinto({ userMind: { [D.esperienza]: 'Expert' } }));
@@ -73,7 +73,7 @@ suite('commands/tomCommand.js', () => {
 		assert.ok(informazione.calledOnceWithExactly('User profile already configured.'));
 	});
 
-	test('UT-74 getSavedAnswers restituisce il profilo salvato oppure un oggetto vuoto; flushUserMind lo svuota', () => {
+	test('UT-64 getSavedAnswers restituisce il profilo salvato oppure un oggetto vuoto; flushUserMind lo svuota', () => {
 		const contesto = creaContestoFinto({ userMind: { [D.ruolo]: 'Student' } });
 		assert.deepStrictEqual(getSavedAnswers(contesto), { [D.ruolo]: 'Student' });
 		assert.deepStrictEqual(getSavedAnswers(creaContestoFinto()), {});
@@ -83,14 +83,14 @@ suite('commands/tomCommand.js', () => {
 		assert.deepStrictEqual(getSavedAnswers(contesto), {});
 	});
 
-	test('UT-75 showUserMentalState senza profilo, o con profilo vuoto, lo comunica all\'utente', () => {
+	test('UT-65 showUserMentalState senza profilo, o con profilo vuoto, lo comunica all\'utente', () => {
 		showUserMentalState(creaContestoFinto());
 		showUserMentalState(creaContestoFinto({ userMind: {} }));
 
 		assert.deepStrictEqual(informazione.args, [['No user profile found.'], ['No user profile found.']]);
 	});
 
-	test('UT-76 showUserMentalState mostra il profilo con N/A per le risposte mancanti', () => {
+	test('UT-66 showUserMentalState mostra il profilo con N/A per le risposte mancanti', () => {
 		showUserMentalState(creaContestoFinto({ userMind: { [D.esperienza]: 'Intermediate', [D.linguaggi]: 'Python' } }));
 
 		assert.ok(informazione.calledOnceWithExactly([

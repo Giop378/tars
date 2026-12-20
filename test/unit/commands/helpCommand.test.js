@@ -1,4 +1,4 @@
-// Test di unità di src/commands/helpCommand.js (UT-58).
+// Test di unità di src/commands/helpCommand.js (UT-49).
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -7,7 +7,7 @@ const { helpCommand } = require('../../../src/commands/helpCommand');
 suite('commands/helpCommand.js', () => {
 	teardown(() => sinon.restore());
 
-	test('UT-58 mostra un messaggio con i comandi principali di TARS', () => {
+	test('UT-49 mostra un messaggio con i comandi principali di TARS', () => {
 		const messaggio = sinon.stub(vscode.window, 'showInformationMessage').resolves(undefined);
 
 		helpCommand({});

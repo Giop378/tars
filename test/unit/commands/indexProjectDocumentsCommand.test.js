@@ -1,4 +1,4 @@
-// Test di unità di src/commands/indexProjectDocumentsCommand.js (UT-77 – UT-79).
+// Test di unità di src/commands/indexProjectDocumentsCommand.js (UT-67 – UT-69).
 // La cartella di lavoro è una cartella temporanea di sistema con un PDF generato dal test; il
 // calcolo degli embedding (Ollama) è sostituito da uno stub.
 const assert = require('assert');
@@ -56,7 +56,7 @@ suite('commands/indexProjectDocumentsCommand.js', () => {
 		fs.rmSync(cartella, { recursive: true, force: true });
 	});
 
-	test('UT-77 senza PDF nella cartella di lavoro avvisa l\'utente e non indicizza nulla', async () => {
+	test('UT-67 senza PDF nella cartella di lavoro avvisa l\'utente e non indicizza nulla', async () => {
 		fs.writeFileSync(path.join(cartella, 'note.txt'), 'non è un PDF', 'utf-8');
 		const calcolo = sinon.stub(embeddings, 'embedDocuments').resolves([]);
 
@@ -67,7 +67,7 @@ suite('commands/indexProjectDocumentsCommand.js', () => {
 		assert.strictEqual(informazione.callCount, 0);
 	});
 
-	test('UT-78 indicizza i frammenti di testo dei PDF, anche nelle sottocartelle, e conferma all\'utente', async () => {
+	test('UT-68 indicizza i frammenti di testo dei PDF, anche nelle sottocartelle, e conferma all\'utente', async () => {
 		fs.mkdirSync(path.join(cartella, 'docs'));
 		fs.writeFileSync(path.join(cartella, 'docs', 'manuale.pdf'), creaPdf(TESTO_PDF));
 		const calcolo = sinon.stub(embeddings, 'embedDocuments').callsFake(async (testi) => testi.map(() => [1, 0]));
@@ -83,7 +83,7 @@ suite('commands/indexProjectDocumentsCommand.js', () => {
 		assert.strictEqual(errore.callCount, 0);
 	});
 
-	test('UT-79 se l\'archiviazione fallisce mostra una notifica di errore', async () => {
+	test('UT-69 se l\'archiviazione fallisce mostra una notifica di errore', async () => {
 		fs.writeFileSync(path.join(cartella, 'manuale.pdf'), creaPdf(TESTO_PDF));
 		const problema = new Error('Ollama non raggiungibile');
 		sinon.stub(embeddings, 'embedDocuments').rejects(problema);
