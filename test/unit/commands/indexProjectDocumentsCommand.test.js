@@ -69,16 +69,14 @@ suite('commands/indexProjectDocumentsCommand.js', () => {
 
 	test('UT-68 indicizza i frammenti di testo dei PDF, anche nelle sottocartelle, e conferma all\'utente', async () => {
 		fs.mkdirSync(path.join(cartella, 'docs'));
-		fs.writeFileSync(path.join(cartella, 'docs', 'manuale.pdf'), creaPdf(TESTO_PDF));
+		fs.writeFileSync(path.join(cartella, 'docs', 'manuale.pdf'), creaPdf('TARS   spiega   il codice'));
 		const calcolo = sinon.stub(embeddings, 'embedDocuments').callsFake(async (testi) => testi.map(() => [1, 0]));
 
 		await indexProjectCommand({});
 
 		assert.ok(calcolo.calledOnce);
 		const frammenti = calcolo.firstCall.args[0];
-		assert.ok(frammenti.length >= 1);
-		assert.ok(frammenti.join(' ').includes(TESTO_PDF));
-		assert.ok(frammenti.every((f) => f.length > 0 && f === f.replace(/\s+/g, ' ').trim()), 'spazi non normalizzati');
+		assert.deepStrictEqual(frammenti, ['TARS spiega il codice']);
 		assert.ok(informazione.calledOnceWithExactly('Project Completely Indexed'));
 		assert.strictEqual(errore.callCount, 0);
 	});
