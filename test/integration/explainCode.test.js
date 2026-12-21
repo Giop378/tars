@@ -1,0 +1,354 @@
+// Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28).
+// Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
+// provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
+// di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
+// vectorStore.js. Sostituiti: il modello OpenAI, gli embedding di Ollama e le notifiche.
+// Gli oracoli seguono la specifica di Explain Code nella Pre-Modification Test Specification.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const sinon = require('sinon');
+const vscode = require('vscode');
+const { OutputParserException } = require('@langchain/core/output_parsers');
+const h = require('./helpers');
+
+// Unità di spiegato.js nell'ordine in cui le restituisce il provider dei simboli, con la riga
+// (da 0) su cui inizia ciascuna e il codice inviato al modello.
+const RIGHE_SPIEGATO = fs.readFileSync(path.join(h.CARTELLA_DI_LAVORO, 'spiegato.js'), 'utf-8').split('\n');
+const righe = (da, a) => RIGHE_SPIEGATO.slice(da, a + 1).join('\n').trim();
+const UNITA = [
+	{ nome: 'importato', riga: 1, codice: righe(1, 1) },
+	{ nome: 'totaleCarrello', riga: 3, codice: righe(3, 9) },
+	{ nome: 'Carrello', riga: 11, codice: righe(11, 11) },
+	{ nome: '<unknown>', riga: 17, codice: righe(17, 17) },
+	{ nome: 'aggiungi', riga: 12, codice: righe(12, 14) },
+];
+const VIOLA = 'rgba(128, 0, 255, 1)';
+const GIALLO = 'rgb(255, 255, 112)';
+const CODICE_SCONTO = 'function calcolaSconto(totale) {\n\tconst scontato = totale > 100 ? totale * 0.9 : totale;\n\treturn arrotonda(scontato);\n}';
+
+/** Decorazioni attese con la risposta predefinita (la prima riga di ogni unità spiegata). */
+const decorazioniAttese = () => UNITA
+	.map((u, i) => ({
+		riga: u.riga,
+		testo: `Spiegazione di ${u.codice.split('\n')[0].trim()}`,
+		colore: (i + 1) % 2 === 0 ? GIALLO : VIOLA,
+	}))
+	.sort((a, b) => a.riga - b.riga);
+
+const senzaDocumento = (decorazioni) => decorazioni.map(({ riga, testo, colore }) => ({ riga, testo, colore }));
+
+suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Code)', () => {
+	let contesto;
+	let notifiche;
+	let embedding;
+	let pannelli;
+	let explainCodeCommand;
+	let extensionState;
+
+	/** Carica i moduli di TARS dai sorgenti, ripartendo dallo stato iniziale. */
+	function caricaModuli() {
+		h.scaricaModuliTars();
+		({ explainCodeCommand } = h.carica('src/commands/explainCodeCommand.js'));
+		({ extensionState } = h.carica('src/utils/extensionUtils.js'));
+	}
+
+	suiteSetup(() => h.salvaCacheEsistente());
+	suiteTeardown(() => h.ripristinaCacheEsistente());
+
+	setup(() => {
+		h.eliminaCache();
+		caricaModuli();
+		contesto = h.creaContestoFinto({ tarsConfiguration: h.CONFIGURAZIONE, userMind: h.PROFILO });
+		notifiche = h.stubNotifiche();
+		embedding = h.stubEmbedding();
+		pannelli = h.stubPannelli(sinon, vscode);
+	});
+
+	teardown(async () => {
+		sinon.restore();
+		await h.chiudiEditor();
+		h.eliminaCache();
+		h.scaricaModuliTars();
+	});
+
+	/** Apre spiegato.js e osserva le decorazioni mostrate su di esso. */
+	async function apriSpiegato() {
+		return h.osservaDecorazioni(await h.apriFile('spiegato.js'));
+	}
+
+	test('IT-13 senza un editor attivo Explain Code non contatta i servizi, non apre pannelli e non mostra notifiche', async () => {
+		const chiamate = h.stubModello();
+		const decorazioni = await apriSpiegato();
+		decorazioni.nessunEditor();
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, 0);
+		assert.strictEqual(embedding.query.callCount, 0);
+		assert.strictEqual(pannelli.length, 0);
+		assert.strictEqual(notifiche.info.callCount, 0);
+	});
+
+	test('IT-14 su un file con funzioni, classi e metodi invia al modello configurato una richiesta per unità e decora ogni parte spiegata', async () => {
+		const chiamate = h.stubModello();
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['Starting Agent...']);
+		// Una richiesta per unità, con il codice dell'unità, il profilo e senza contesto documentale.
+		assert.deepStrictEqual(chiamate.map((c) => c.codice), UNITA.map((u) => u.codice));
+		for (const chiamata of chiamate) {
+			assert.strictEqual(chiamata.modello.model, h.CONFIGURAZIONE.llmName);
+			assert.strictEqual(chiamata.modello.apiKey, h.CONFIGURAZIONE.apiKey);
+			assert.ok(chiamata.profilo.includes('- experience: Beginner'));
+			assert.ok(chiamata.profilo.includes('- tone: Friendly'));
+			assert.strictEqual(chiamata.contesto, undefined);
+		}
+		// Il recupero documentale usa il nome di ogni unità come query.
+		assert.deepStrictEqual(embedding.query.getCalls().map((c) => c.args[0]), UNITA.map((u) => u.nome));
+		// Una decorazione per unità, con la spiegazione e il bordo di colore alternato.
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+		assert.strictEqual(extensionState.decorations.length, UNITA.length);
+		assert.strictEqual(extensionState.decorationsVisible, true);
+		assert.strictEqual(notifiche.errore.callCount, 0);
+	});
+
+	test('IT-15 la richiesta di un\'unità contiene il codice delle sole funzioni importate che usa, letto dal file importato', async () => {
+		const chiamate = h.stubModello();
+		await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		const perUnita = Object.fromEntries(chiamate.map((c, i) => [UNITA[i].nome, c.codiceImportato]));
+		assert.strictEqual(perUnita.totaleCarrello, CODICE_SCONTO);
+		for (const nome of ['importato', 'Carrello', '<unknown>', 'aggiungi']) {
+			assert.strictEqual(perUnita[nome], '', `nessun codice importato per ${nome}`);
+		}
+	});
+
+	test('IT-16 con una selezione spiega solo il testo selezionato, usato anche come query del recupero', async () => {
+		const chiamate = h.stubModello();
+		const editorReale = await h.apriFile('spiegato.js');
+		const decorazioni = h.osservaDecorazioni(editorReale);
+		const riga = editorReale.document.lineAt(8);
+		editorReale.selection = new vscode.Selection(8, riga.firstNonWhitespaceCharacterIndex, 8, riga.text.length);
+		const selezionato = 'return importato.calcolaSconto(totale);';
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(chiamate.map((c) => c.codice), [selezionato]);
+		assert.strictEqual(chiamate[0].codiceImportato, CODICE_SCONTO);
+		assert.ok(embedding.query.calledOnceWithExactly(selezionato));
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), [
+			{ riga: 8, testo: `Spiegazione di ${selezionato}`, colore: VIOLA },
+		]);
+	});
+
+	test('IT-17 su un documento senza funzioni, classi o metodi spiega l\'intero documento come un\'unica unità', async () => {
+		const chiamate = h.stubModello();
+		const documento = await vscode.workspace.openTextDocument({
+			content: 'Elenco delle attività\n- scrivere i test\n- eseguire la suite',
+			language: 'plaintext',
+		});
+		const decorazioni = h.osservaDecorazioni(await vscode.window.showTextDocument(documento));
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(chiamate.map((c) => c.codice), [documento.getText()]);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), [
+			{ riga: 0, testo: 'Spiegazione di Elenco delle attività', colore: VIOLA },
+		]);
+	});
+
+	test('IT-18 dopo Index Project le richieste contengono il contesto documentale recuperato dai PDF indicizzati', async () => {
+		const cartella = h.cartellaTemporanea();
+		try {
+			h.scriviPdf(path.join(cartella, 'manuale.pdf'));
+			h.impostaCartellaDiLavoro(cartella);
+			const { indexProjectCommand } = h.carica('src/commands/indexProjectDocumentsCommand.js');
+			await indexProjectCommand({});
+			const chiamate = h.stubModello();
+			await apriSpiegato();
+
+			await explainCodeCommand(contesto);
+
+			assert.strictEqual(chiamate.length, UNITA.length);
+			for (const chiamata of chiamate) {
+				assert.ok(chiamata.contesto, 'ogni richiesta ha la sezione Documentation Context');
+				assert.strictEqual(chiamata.contesto.split('\n\n\n').length, 3, 'tre frammenti separati da righe vuote');
+			}
+			const contestoTotale = chiamate[UNITA.findIndex((u) => u.nome === 'totaleCarrello')].contesto;
+			assert.ok(contestoTotale.split('\n\n\n')[0].includes('totaleCarrello somma i prezzi'),
+				'il frammento più simile a totaleCarrello è il primo');
+		} finally {
+			fs.rmSync(cartella, { recursive: true, force: true });
+		}
+	});
+
+	test('IT-19 se Ollama non risponde durante il recupero la spiegazione è completata senza contesto documentale e senza errori', async () => {
+		embedding.query.rejects(new Error('connect ECONNREFUSED 127.0.0.1:11434'));
+		const chiamate = h.stubModello();
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(embedding.query.callCount, UNITA.length);
+		assert.strictEqual(chiamate.length, UNITA.length);
+		assert.ok(chiamate.every((c) => c.contesto === undefined));
+		assert.strictEqual(decorazioni.visibili().length, UNITA.length);
+		assert.strictEqual(notifiche.errore.callCount, 0);
+	});
+
+	test('IT-20 dopo un riavvio le spiegazioni sono lette dalla cache su file, senza nuove richieste al modello', async () => {
+		h.stubModello();
+		await apriSpiegato();
+		await explainCodeCommand(contesto);
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length, 'una voce di cache per unità');
+		// Riavvio: moduli ricaricati, la cache in memoria si ricostruisce dal file.
+		sinon.restore();
+		await h.chiudiEditor();
+		caricaModuli();
+		notifiche = h.stubNotifiche();
+		embedding = h.stubEmbedding();
+		const chiamate = h.stubModello(() => ({ results: [{ text: 'testo diverso', description: 'Non dalla cache' }] }));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, 0);
+		assert.strictEqual(embedding.query.callCount, UNITA.length, 'il recupero avviene comunque per ogni unità');
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+		assert.ok(!h.testiNotifiche(notifiche.info).some((t) => t.includes('No match found')));
+	});
+
+	test('IT-21 con un profilo diverso le spiegazioni in cache non sono riusate', async () => {
+		const chiamate = h.stubModello();
+		await apriSpiegato();
+		await explainCodeCommand(contesto);
+		await contesto.globalState.update('userMind', { ...h.PROFILO, 'What is your programming experience level?': 'Expert' });
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, 2 * UNITA.length);
+		assert.ok(chiamate.slice(UNITA.length).every((c) => c.profilo.includes('- experience: Expert')));
+		assert.strictEqual(Object.keys(h.leggiCache()).length, 2 * UNITA.length);
+	});
+
+	test('IT-22 una risposta con più parti decora ciascuna parte; le parti No exp non mostrano testo; una risposta vuota non decora nulla', async () => {
+		h.stubModello((codice) => (codice.startsWith('function totaleCarrello') ? {
+			results: [
+				{ text: 'function totaleCarrello(prezzi) {', description: 'No exp' },
+				{ text: 'for (const prezzo of prezzi) {\n\t\ttotale += prezzo;\n\t}', description: 'Somma i prezzi uno alla volta' },
+				{ text: 'return importato.calcolaSconto(totale);', description: 'Applica lo sconto' },
+			],
+		} : { results: [] }));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), [
+			{ riga: 3, testo: '', colore: VIOLA },
+			// La descrizione è distribuita sulle tre righe del blocco.
+			{ riga: 5, testo: 'Somma i', colore: GIALLO },
+			{ riga: 6, testo: 'prezzi uno', colore: GIALLO },
+			{ riga: 7, testo: 'alla volta', colore: GIALLO },
+			{ riga: 8, testo: 'Applica lo sconto', colore: VIOLA },
+		]);
+		assert.ok(!h.testiNotifiche(notifiche.info).some((t) => t.includes('No match found')));
+	});
+
+	test('IT-23 una parte il cui testo non compare nel codice produce No match found e nessuna decorazione', async () => {
+		h.stubModello(() => ({ results: [{ text: 'const inesistente = 42;', description: 'Testo inventato' }] }));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		const nessunRiscontro = h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found'));
+		assert.strictEqual(nessunRiscontro.length, UNITA.length);
+		assert.ok(nessunRiscontro.every((t) => t.includes('const inesistente = 42;')));
+		assert.deepStrictEqual(decorazioni.visibili(), []);
+		assert.strictEqual(extensionState.decorations.length, 0);
+	});
+
+	test('IT-24 un errore del servizio OpenAI è notificato con Error during Agent execution, senza nuovi tentativi né decorazioni', async () => {
+		const chiamate = h.stubModello(() => new Error('Invalid API key (stub)'));
+		const editorReale = await h.apriFile('spiegato.js');
+		const decorazioni = h.osservaDecorazioni(editorReale);
+		editorReale.selection = new vscode.Selection(8, 1, 8, editorReale.document.lineAt(8).text.length);
+
+		// L'esito del comando dopo l'errore è verificato da IT-25; qui contano notifica e richieste.
+		await explainCodeCommand(contesto).catch(() => undefined);
+
+		assert.strictEqual(chiamate.length, 1);
+		const errori = h.testiNotifiche(notifiche.errore);
+		assert.strictEqual(errori.length, 1);
+		assert.ok(errori[0].startsWith('Error during Agent execution'));
+		assert.ok(errori[0].includes('Invalid API key (stub)'));
+		assert.deepStrictEqual(decorazioni.visibili(), []);
+		assert.deepStrictEqual(h.leggiCache(), {}, 'nessuna spiegazione salvata in cache');
+	});
+
+	test('IT-25 una risposta non conforme al formato su un\'unità è notificata e le unità successive sono comunque elaborate', async () => {
+		const chiamate = h.stubModello((codice, n) => (n === 0
+			? new OutputParserException('Failed to parse. Text: "risposta non conforme"')
+			: h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.ok(h.testiNotifiche(notifiche.errore)[0].startsWith('Error during Agent execution'));
+		assert.strictEqual(chiamate.length, UNITA.length, 'le unità successive sono inviate al modello');
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()).map((d) => d.riga), [3, 11, 12, 17]);
+	});
+
+	test('IT-26 dopo Explain Code, Toggle Decorations nasconde le decorazioni e poi le mostra di nuovo', async () => {
+		h.stubModello();
+		const decorazioni = await apriSpiegato();
+		const { toggleDecorations } = h.carica('src/commands/toggleDecorationsCommand.js');
+		await explainCodeCommand(contesto);
+		const mostrate = decorazioni.visibili();
+
+		toggleDecorations(contesto);
+		assert.deepStrictEqual(decorazioni.visibili(), []);
+		assert.strictEqual(extensionState.decorationsVisible, false);
+
+		toggleDecorations(contesto);
+		assert.deepStrictEqual(decorazioni.visibili(), mostrate);
+		assert.strictEqual(extensionState.decorationsVisible, true);
+	});
+
+	test('IT-27 una nuova esecuzione sullo stesso documento sostituisce le decorazioni, che Toggle Decorations nasconde tutte', async () => {
+		h.stubModello((codice, n) => ({
+			results: [{ text: codice.split('\n')[0], description: n < UNITA.length ? 'Prima spiegazione' : 'Seconda spiegazione' }],
+		}));
+		const decorazioni = await apriSpiegato();
+		const { toggleDecorations } = h.carica('src/commands/toggleDecorationsCommand.js');
+		await explainCodeCommand(contesto);
+		// Il profilo cambia perché la seconda esecuzione non usi la cache e produca spiegazioni nuove.
+		await contesto.globalState.update('userMind', { ...h.PROFILO, 'What tone do you prefer from the assistant?': 'Formal' });
+
+		await explainCodeCommand(contesto);
+
+		const visibili = decorazioni.visibili();
+		assert.deepStrictEqual(visibili.map((d) => d.riga), UNITA.map((u) => u.riga).sort((a, b) => a - b),
+			'una sola decorazione per unità');
+		assert.ok(visibili.every((d) => d.testo === 'Seconda spiegazione'), 'sono mostrate le nuove spiegazioni');
+		toggleDecorations(contesto);
+		assert.deepStrictEqual(decorazioni.visibili(), [], 'Toggle Decorations nasconde tutte le decorazioni');
+	});
+
+	test('IT-28 dopo la spiegazione di un documento, un altro documento con le unità nelle stesse posizioni viene decorato', async () => {
+		h.stubModello();
+		const decorazioni = await apriSpiegato();
+		await explainCodeCommand(contesto);
+		const copia = await vscode.workspace.openTextDocument({ content: RIGHE_SPIEGATO.join('\n'), language: 'javascript' });
+		decorazioni.usa(await vscode.window.showTextDocument(copia));
+		await h.attendiSimboli(copia);
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili(copia)), decorazioniAttese());
+	});
+});
