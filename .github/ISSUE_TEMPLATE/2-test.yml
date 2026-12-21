@@ -48,9 +48,9 @@ body:
       label: Criteri di completamento
       value: |
         - [ ] Casi di test implementati nella suite
-        - [ ] Matrice di tracciabilità test-moduli aggiornata
         - [ ] Suite eseguita ed esiti registrati
-        - [ ] Branch coverage confrontata con le soglie del Test Plan e function coverage riportata (unità e integrazione)
+        - [ ] Branch coverage confrontata con le soglie del Test Plan (unità e integrazione)
+        - [ ] Verifica sulle funzioni del Test Plan: ogni funzione attiva eseguita da almeno un test
         - [ ] Ogni test fallito registrato come incident (TI-NN) e valutato: se è un difetto, corretto in questo ramo con un commit che cita il TI-NN, oppure lasciato come difetto noto se è già previsto da una CR
 
         Convenzioni di commit e branch: `CONTRIBUTING.md`.
