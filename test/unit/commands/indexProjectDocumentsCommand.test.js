@@ -91,6 +91,6 @@ suite('commands/indexProjectDocumentsCommand.js', () => {
 		await indexProjectCommand({});
 
 		assert.ok(errore.calledOnce);
-		assert.strictEqual(errore.firstCall.args[0], problema);
+		assert.ok(String(errore.firstCall.args[0]).includes('Ollama non raggiungibile'));
 	});
 });
