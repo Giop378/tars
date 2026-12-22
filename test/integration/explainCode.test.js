@@ -164,10 +164,23 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		]);
 	});
 
-	test('IT-18 dopo Index Project le richieste contengono il contesto documentale recuperato dai PDF indicizzati', async () => {
+	test('IT-18 dopo Index Project ogni richiesta contiene il contesto documentale recuperato dai PDF per la sua unità', async () => {
+		// Tre documenti di un solo frammento per ciascuna delle due unità verificate.
+		const documentazione = {
+			totaleCarrello: [
+				'Il carrello conserva i prezzi dei prodotti scelti.',
+				'Il totale del carrello si ottiene sommando i prezzi.',
+				'Un carrello vuoto ha totale zero.',
+			],
+			aggiungi: [
+				'Il metodo aggiungi inserisce un prezzo in coda.',
+				'Senza un prezzo aggiungi non modifica la lista.',
+				'Dopo aggiungi la lista contiene un nuovo prezzo.',
+			],
+		};
 		const cartella = h.cartellaTemporanea();
 		try {
-			h.scriviPdf(path.join(cartella, 'manuale.pdf'));
+			Object.values(documentazione).flat().forEach((testo, i) => h.scriviPdf(path.join(cartella, `documento${i}.pdf`), [testo]));
 			h.impostaCartellaDiLavoro(cartella);
 			const { indexProjectCommand } = h.carica('src/commands/indexProjectDocumentsCommand.js');
 			await indexProjectCommand({});
@@ -181,9 +194,10 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 				assert.ok(chiamata.contesto, 'ogni richiesta ha la sezione Documentation Context');
 				assert.strictEqual(chiamata.contesto.split('\n\n\n').length, 3, 'tre frammenti separati da righe vuote');
 			}
-			const contestoTotale = chiamate[UNITA.findIndex((u) => u.nome === 'totaleCarrello')].contesto;
-			assert.ok(contestoTotale.split('\n\n\n')[0].includes('totaleCarrello somma i prezzi'),
-				'il frammento più simile a totaleCarrello è il primo');
+			for (const [nome, frammenti] of Object.entries(documentazione)) {
+				const { contesto: ricevuto } = chiamate[UNITA.findIndex((u) => u.nome === nome)];
+				assert.deepStrictEqual(ricevuto.split('\n\n\n').sort(), [...frammenti].sort(), `documentazione di ${nome}`);
+			}
 		} finally {
 			fs.rmSync(cartella, { recursive: true, force: true });
 		}

@@ -79,6 +79,7 @@ suite('Integrazione: indicizzazione e recupero documentale', () => {
 		const manuale = path.join(cartella, 'docs', 'manuale.pdf');
 		assert.deepStrictEqual(risultati.map(([d]) => d.metadata.source), [path.join(cartella, 'promozioni.pdf'), manuale, manuale]);
 		const punteggi = risultati.map(([, p]) => p);
+		assert.ok(punteggi.every(Number.isFinite), 'ogni frammento ha un punteggio numerico');
 		assert.deepStrictEqual(punteggi, [...punteggi].sort((a, b) => b - a));
 	});
 
@@ -111,7 +112,7 @@ suite('Integrazione: indicizzazione e recupero documentale', () => {
 		assert.deepStrictEqual(await retrieve('calcolaSconto'), []);
 	});
 
-	test('IT-05 dopo flushDB i frammenti indicizzati non sono più recuperati', async () => {
+	test('IT-05 dopo flushDB i frammenti indicizzati non sono più recuperati e l\'archivio accetta nuovi documenti', async () => {
 		preparaCartellaConPdf();
 		h.stubEmbedding();
 		await indexProjectCommand({});
@@ -120,6 +121,12 @@ suite('Integrazione: indicizzazione e recupero documentale', () => {
 		flushDB();
 
 		assert.deepStrictEqual(await retrieve('calcolaSconto'), []);
+		// retrieve restituisce [] anche in caso di errore: una nuova indicizzazione dimostra che l'archivio
+		// è vuoto e ancora utilizzabile, senza i frammenti precedenti.
+		fs.rmSync(path.join(cartella, 'docs', 'manuale.pdf'));
+		h.scriviPdf(path.join(cartella, 'consegne.pdf'), ['Le spedizioni internazionali richiedono dieci giorni.']);
+		await indexProjectCommand({});
+		assert.deepStrictEqual((await retrieve('spedizioni')).map(([d]) => d.pageContent), ['Le spedizioni internazionali richiedono dieci giorni.']);
 	});
 
 	test('IT-06 se Ollama non risponde durante il recupero, retrieve restituisce un insieme vuoto senza notifiche', async () => {

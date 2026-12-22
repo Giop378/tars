@@ -123,6 +123,8 @@ suite('Integrazione: attivazione dell\'estensione', () => {
 
 			esegui('tars.flushDB');
 			assert.deepStrictEqual(await retrieve('calcolaSconto'), [], 'Flush DB svuota l\'archivio');
+			await esegui('tars.index-project');
+			assert.strictEqual((await retrieve('calcolaSconto')).length, 3, 'dopo Flush DB l\'archivio è ancora utilizzabile');
 		} finally {
 			fs.rmSync(cartella, { recursive: true, force: true });
 		}

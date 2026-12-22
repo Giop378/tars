@@ -70,7 +70,7 @@ async function chiudiEditor() {
 // ---------------------------------------------------------------------------------------------
 
 // Parole chiave che definiscono le dimensioni dei vettori finti degli embedding.
-const PAROLE_EMBEDDING = ['sconto', 'carrello', 'ordini', 'spedizion'];
+const PAROLE_EMBEDDING = ['sconto', 'carrello', 'ordini', 'spedizion', 'aggiungi'];
 
 /** Vettore finto: una dimensione per parola chiave, più una componente minima per evitare vettori nulli. */
 function vettore(testo) {
