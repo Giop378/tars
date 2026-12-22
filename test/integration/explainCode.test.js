@@ -1,4 +1,5 @@
-// Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28).
+// Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
+// IT-34 e IT-36).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -352,5 +353,35 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		await explainCodeCommand(contesto);
 
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili(copia)), decorazioniAttese());
+	});
+
+	test('IT-34 con un altro documento attivo Toggle Decorations non vi mostra le spiegazioni del documento spiegato', async () => {
+		h.stubModello();
+		const decorazioni = await apriSpiegato();
+		const { toggleDecorations } = h.carica('src/commands/toggleDecorationsCommand.js');
+		await explainCodeCommand(contesto);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+		toggleDecorations(contesto);
+		assert.deepStrictEqual(decorazioni.visibili(), [], 'le spiegazioni sono nascoste');
+		const altro = await h.apriFile('importato.js');
+		decorazioni.usa(altro);
+
+		toggleDecorations(contesto);
+
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili(altro.document)), []);
+	});
+
+	test('IT-36 nella stessa sessione, con il profilo invariato, le spiegazioni sono lette dalla cache in memoria', async () => {
+		const chiamate = h.stubModello();
+		await apriSpiegato();
+		await explainCodeCommand(contesto);
+		assert.strictEqual(chiamate.length, UNITA.length);
+		// Senza il file su disco le spiegazioni possono arrivare solo dalla memoria.
+		h.eliminaCache();
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, UNITA.length, 'nessuna nuova richiesta al modello');
+		assert.strictEqual(embedding.query.callCount, 2 * UNITA.length, 'il recupero avviene comunque per ogni unità');
 	});
 });

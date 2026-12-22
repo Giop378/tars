@@ -202,8 +202,9 @@ async function apriFile(nome) {
 /**
  * Osserva le decorazioni mostrate da TARS. L'editor reale non permette di leggere le decorazioni
  * applicate, quindi l'editor attivo è sostituito da un involucro che inoltra all'editor reale le
- * chiamate di TARS (documento, selezione, setDecorations) e ricorda, per ogni tipo di decorazione,
- * gli ultimi intervalli applicati; le opzioni dei tipi creati danno testo e colore del bordo.
+ * chiamate di TARS (documento, selezione, setDecorations) e ricorda, per ogni tipo di decorazione e
+ * per ogni documento, gli ultimi intervalli applicati; le opzioni dei tipi creati danno testo e
+ * colore del bordo.
  * @param {vscode.TextEditor} editorReale editor iniziale
  */
 function osservaDecorazioni(editorReale) {
@@ -237,7 +238,10 @@ function osservaDecorazioni(editorReale) {
 			return reale.selection;
 		},
 		setDecorations(tipo, valori) {
-			intervalli.set(tipo, { documento: reale.document, valori });
+			if (!intervalli.has(tipo)) {
+				intervalli.set(tipo, new Map());
+			}
+			intervalli.get(tipo).set(reale.document, valori);
 			reale.setDecorations(reali.get(tipo), valori);
 		},
 	};
@@ -256,9 +260,9 @@ function osservaDecorazioni(editorReale) {
 		/** Decorazioni visibili, ordinate per riga: documento, riga, testo mostrato e colore del bordo. */
 		visibili(documento) {
 			return [...intervalli]
-				.filter(([, { valori }]) => valori.length > 0)
-				.filter(([, d]) => !documento || d.documento === documento)
-				.map(([tipo, { documento: doc, valori }]) => ({
+				.flatMap(([tipo, perDocumento]) => [...perDocumento].map(([doc, valori]) => ({ tipo, doc, valori })))
+				.filter(({ doc, valori }) => valori.length > 0 && (!documento || doc === documento))
+				.map(({ tipo, doc, valori }) => ({
 					documento: doc,
 					riga: valori[0].start.line,
 					testo: opzioni.get(tipo).after.contentText.replace(/\u00A0/g, ' ').trim(),
