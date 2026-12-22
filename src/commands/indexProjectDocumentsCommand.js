@@ -39,6 +39,7 @@ const cleanedDocs = splitDocs
     } catch (error) {
         vscode.window.showErrorMessage(error)
         console.log(error)
+        return;
     }
     vscode.window.showInformationMessage("Project Completely Indexed")
     return;
