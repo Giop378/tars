@@ -55,9 +55,14 @@ function leggiCache() {
 	return fs.existsSync(FILE_CACHE) ? JSON.parse(fs.readFileSync(FILE_CACHE, 'utf-8')) : {};
 }
 
-/** Chiude tutti gli editor: rimuove anche le decorazioni mostrate. */
+// Tipi di decorazione reali creati tramite osservaDecorazioni e non ancora rilasciati.
+const tipiDaRilasciare = new Set();
+
+/** Chiude tutti gli editor e rilascia i tipi di decorazione creati da TARS. */
 async function chiudiEditor() {
 	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	tipiDaRilasciare.forEach((tipo) => tipo.dispose());
+	tipiDaRilasciare.clear();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -210,10 +215,12 @@ function osservaDecorazioni(editorReale) {
 	// rimozione delle decorazioni con dispose(), oltre a quella con setDecorations(tipo, []).
 	sinon.stub(vscode.window, 'createTextEditorDecorationType').callsFake((o) => {
 		const tipoReale = creaTipo(o);
+		tipiDaRilasciare.add(tipoReale);
 		const tipo = {
 			key: tipoReale.key,
 			dispose() {
 				intervalli.delete(tipo);
+				tipiDaRilasciare.delete(tipoReale);
 				tipoReale.dispose();
 			},
 		};

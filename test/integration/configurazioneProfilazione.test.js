@@ -49,7 +49,7 @@ suite('Integrazione: configurazione e profilazione', () => {
 	async function avviaExplainCode() {
 		h.stubEmbedding();
 		const chiamate = h.stubModello();
-		await h.apriFile('spiegato.js');
+		h.osservaDecorazioni(await h.apriFile('spiegato.js'));
 		const esito = explainCodeCommand(contesto).then(() => null, (errore) => errore);
 		return { chiamate, esito };
 	}
