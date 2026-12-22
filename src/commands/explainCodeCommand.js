@@ -6,7 +6,8 @@ const { getCachedExplanation, storeExplanation } = require("../utils/cache.js")
 const {
 	normalizeOutputStructure,
 	decorateExplanation,
-	extensionState
+	extensionState,
+	decoratedIndexes
 } = require('../utils/extensionUtils');
 const { runTomQuiz } = require("./tomCommand.js")
 const { configureTars } = require("./configureTarsCommand.js")
@@ -29,6 +30,7 @@ async function explainCodeCommand(context) {
 	// clean up the editor and the extensionState
 	extensionState.decorations.forEach(({ type }) => type.dispose());
 	extensionState.decorations = []
+	decoratedIndexes.length = 0
 	toggleDecorations(context)
 
 	// Retrieve tars configuration (LLM Name and APIs)
