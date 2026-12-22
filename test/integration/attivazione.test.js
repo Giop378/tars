@@ -1,4 +1,4 @@
-// Test di integrazione del flusso di attivazione dell'estensione (IT-29 – IT-32).
+// Test di integrazione del flusso di attivazione dell'estensione (IT-29 – IT-33).
 // Modulo reale: extension.js caricato dai sorgenti, con tutti i moduli che importa. La registrazione
 // dei comandi in VS Code è sostituita da uno stub che conserva i gestori: nell'istanza dei test
 // l'estensione installata da dist/ registra già gli stessi comandi, e i test devono misurare la
@@ -129,5 +129,20 @@ suite('Integrazione: attivazione dell\'estensione', () => {
 		} finally {
 			fs.rmSync(cartella, { recursive: true, force: true });
 		}
+	});
+
+	test('IT-33 senza un editor attivo il comando Explain Code non mostra Task Completed!', async () => {
+		await contesto.globalState.update('tarsConfiguration', h.CONFIGURAZIONE);
+		await contesto.globalState.update('userMind', h.PROFILO);
+		const { query } = h.stubEmbedding();
+		const chiamate = h.stubModello();
+		sinon.replaceGetter(vscode.window, 'activeTextEditor', () => undefined);
+		estensione.activate(contesto);
+
+		await esegui('tars.explain-code');
+
+		assert.strictEqual(chiamate.length, 0);
+		assert.strictEqual(query.callCount, 0);
+		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), []);
 	});
 });
