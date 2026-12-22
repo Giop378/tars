@@ -1,4 +1,4 @@
-// Test di integrazione del flusso di indicizzazione e recupero documentale (IT-01 – IT-06).
+// Test di integrazione del flusso di indicizzazione e recupero documentale (IT-01 – IT-06, IT-35).
 // Moduli reali: indexProjectDocumentsCommand.js → vectorStore.js → embeddingsModel.js e
 // vectorRetriever.js → vectorStore.js, con il caricamento reale dei PDF (DirectoryLoader, PDFLoader)
 // e la suddivisione reale del testo. Sostituiti: il calcolo degli embedding di Ollama e le notifiche.
@@ -133,5 +133,22 @@ suite('Integrazione: indicizzazione e recupero documentale', () => {
 		assert.ok(righe.some((r) => r.metodo === 'error' && r.testo.includes('Failed to retrieve documents')));
 		assert.strictEqual(notifiche.errore.callCount, 0);
 		assert.strictEqual(notifiche.info.callCount, 0);
+	});
+
+	test('IT-35 una nuova indicizzazione con l\'archivio già popolato rende disponibili i nuovi documenti e mantiene i precedenti', async () => {
+		preparaCartellaConPdf();
+		const { documenti } = h.stubEmbedding();
+		await indexProjectCommand({});
+		h.scriviPdf(path.join(cartella, 'consegne.pdf'), ['Le spedizioni internazionali richiedono dieci giorni.']);
+
+		await indexProjectCommand({});
+
+		assert.strictEqual(documenti.callCount, 2);
+		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['Project Completely Indexed', 'Project Completely Indexed']);
+		assert.strictEqual(notifiche.errore.callCount, 0);
+		const [[nuovo]] = await retrieve('spedizioni');
+		assert.strictEqual(nuovo.metadata.source, path.join(cartella, 'consegne.pdf'));
+		const [[precedente]] = await retrieve('calcolaSconto');
+		assert.ok(precedente.pageContent.includes('calcolaSconto applica uno sconto'));
 	});
 });
