@@ -109,8 +109,8 @@ suite('Integrazione: configurazione e profilazione', () => {
 		// Risposte incomplete: il questionario salva solo le domande a cui si è risposto.
 		await pannelli[1].ricevi(messaggioProfilo({
 			[DOMANDE[0]]: 'Intermediate',
-			[DOMANDE[1]]: 'Professional developer',
-			[DOMANDE[6]]: 'Concise',
+			[DOMANDE[1]]: 'Senior Developer',
+			[DOMANDE[6]]: 'Professional',
 		}));
 		const { chiamate, esito } = await avviaExplainCode();
 
@@ -123,12 +123,12 @@ suite('Integrazione: configurazione e profilazione', () => {
 			assert.deepStrictEqual(campi, [
 				'User profile:',
 				'- experience: Intermediate',
-				'- role: Professional developer',
+				'- role: Senior Developer',
 				'- purpose: N/A',
 				'- explanation style: N/A',
 				'- languages: N/A',
 				'- goal: N/A',
-				'- tone: Concise',
+				'- tone: Professional',
 			]);
 		}
 	});

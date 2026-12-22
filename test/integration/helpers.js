@@ -358,14 +358,14 @@ function scriviPdf(file, righe = RIGHE_MANUALE) {
 
 const CONFIGURAZIONE = { llmName: 'gpt-4.1-mini', llmType: 'openai', apiKey: 'sk-test-integrazione' };
 
-// Profilo completo, con le domande del questionario come chiavi (come lo salva tomCommand.js).
+// Profilo completo, con domande e risposte del questionario (come lo salva tomCommand.js).
 const PROFILO = {
 	'What is your programming experience level?': 'Beginner',
 	'What is your current role?': 'Student',
-	'Why are you using this extension?': 'To learn',
-	'How do you prefer to receive explanations?': 'Step by step',
+	'Why are you using this extension?': 'To learn a language',
+	'How do you prefer to receive explanations?': 'Detailed and technical',
 	'Which languages do you mainly use?': 'JavaScript',
-	'What is your main goal with this extension?': 'Understand code',
+	'What is your main goal with this extension?': 'Learning new things',
 	'What tone do you prefer from the assistant?': 'Friendly',
 };
 

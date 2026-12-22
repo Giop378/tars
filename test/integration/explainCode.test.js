@@ -331,7 +331,7 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		const { toggleDecorations } = h.carica('src/commands/toggleDecorationsCommand.js');
 		await explainCodeCommand(contesto);
 		// Il profilo cambia perché la seconda esecuzione non usi la cache e produca spiegazioni nuove.
-		await contesto.globalState.update('userMind', { ...h.PROFILO, 'What tone do you prefer from the assistant?': 'Formal' });
+		await contesto.globalState.update('userMind', { ...h.PROFILO, 'What tone do you prefer from the assistant?': 'Professional' });
 
 		await explainCodeCommand(contesto);
 
