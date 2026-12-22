@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 e IT-37).
+// IT-34, IT-36 – IT-38).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -407,11 +407,10 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 	});
 
 	test('IT-37 le parti di una risposta con testo vuoto o di soli spazi sono ignorate e le altre parti sono decorate', async () => {
-		// Due parti ignorate per unità: l'alternanza dei colori delle parti decorate non cambia.
-		const chiamate = h.stubModello((codice) => ({
+		// Una sola parte ignorata per unità: se fosse contata, i colori delle parti decorate non si alternerebbero.
+		const chiamate = h.stubModello((codice, n) => ({
 			results: [
-				{ text: '', description: 'Parte senza testo' },
-				{ text: ' \n\t', description: 'Parte di soli spazi' },
+				{ text: n % 2 === 0 ? '' : ' \n\t', description: 'Parte senza testo' },
 				...h.spiegaPrimaRiga(codice).results,
 			],
 		}));
@@ -422,5 +421,22 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.strictEqual(chiamate.length, UNITA.length);
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
 		assert.strictEqual(notifiche.errore.callCount, 0);
+		assert.ok(!h.testiNotifiche(notifiche.info).some((t) => t.includes('No match found')));
+	});
+
+	test('IT-38 le parti non trovate nel codice sono segnalate e non alterano l\'alternanza dei colori delle altre', async () => {
+		h.stubModello((codice) => ({
+			results: [
+				{ text: 'codice inesistente', description: 'Parte non trovata' },
+				...h.spiegaPrimaRiga(codice).results,
+			],
+		}));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+		const nonTrovate = h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found'));
+		assert.strictEqual(nonTrovate.length, UNITA.length);
 	});
 });
