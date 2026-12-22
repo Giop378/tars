@@ -27,6 +27,7 @@ async function explainCodeCommand(context) {
 	const document = editor.document;
 	const agentInstance = agent.compile();
 	// clean up the editor and the extensionState
+	extensionState.decorations.forEach(({ type }) => type.dispose());
 	extensionState.decorations = []
 	toggleDecorations(context)
 
