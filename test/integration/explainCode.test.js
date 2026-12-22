@@ -82,12 +82,15 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		const decorazioni = await apriSpiegato();
 		decorazioni.nessunEditor();
 
-		await explainCodeCommand(contesto);
+		// Senza configurazione né profilo: con un editor attivo si aprirebbe un pannello.
+		await explainCodeCommand(h.creaContestoFinto());
 
 		assert.strictEqual(chiamate.length, 0);
 		assert.strictEqual(embedding.query.callCount, 0);
 		assert.strictEqual(pannelli.length, 0);
 		assert.strictEqual(notifiche.info.callCount, 0);
+		assert.strictEqual(notifiche.avviso.callCount, 0);
+		assert.strictEqual(notifiche.errore.callCount, 0);
 	});
 
 	test('IT-14 su un file con funzioni, classi e metodi invia al modello configurato una richiesta per unità e decora ogni parte spiegata', async () => {
