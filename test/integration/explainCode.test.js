@@ -272,14 +272,14 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.strictEqual(extensionState.decorations.length, 0);
 	});
 
-	test('IT-24 un errore del servizio OpenAI è notificato con Error during Agent execution, senza nuovi tentativi né decorazioni', async () => {
+	test('IT-24 un errore del servizio OpenAI è notificato con Error during Agent execution e gestito dal comando, senza decorazioni né spiegazioni in cache', async () => {
 		const chiamate = h.stubModello(() => new Error('Invalid API key (stub)'));
 		const editorReale = await h.apriFile('spiegato.js');
 		const decorazioni = h.osservaDecorazioni(editorReale);
 		editorReale.selection = new vscode.Selection(8, 1, 8, editorReale.document.lineAt(8).text.length);
 
-		// L'esito del comando dopo l'errore è verificato da IT-25; qui contano notifica e richieste.
-		await explainCodeCommand(contesto).catch(() => undefined);
+		// L'eventuale eccezione del comando è conservata e verificata alla fine, dopo gli altri controlli.
+		const eccezione = await explainCodeCommand(contesto).then(() => null, (errore) => errore);
 
 		assert.strictEqual(chiamate.length, 1);
 		const errori = h.testiNotifiche(notifiche.errore);
@@ -288,6 +288,7 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.ok(errori[0].includes('Invalid API key (stub)'));
 		assert.deepStrictEqual(decorazioni.visibili(), []);
 		assert.deepStrictEqual(h.leggiCache(), {}, 'nessuna spiegazione salvata in cache');
+		assert.ifError(eccezione);
 	});
 
 	test('IT-25 una risposta non conforme al formato su un\'unità è notificata e le unità successive sono comunque elaborate', async () => {
