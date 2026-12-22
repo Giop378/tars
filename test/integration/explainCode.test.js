@@ -313,6 +313,7 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		const { toggleDecorations } = h.carica('src/commands/toggleDecorationsCommand.js');
 		await explainCodeCommand(contesto);
 		const mostrate = decorazioni.visibili();
+		assert.deepStrictEqual(senzaDocumento(mostrate), decorazioniAttese());
 
 		toggleDecorations(contesto);
 		assert.deepStrictEqual(decorazioni.visibili(), []);
