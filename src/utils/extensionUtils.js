@@ -220,6 +220,7 @@ function findLooseMatchIndex(documentText, matchText) {
 
 let extensionState = {
     decorations: [],
+    documentUri: undefined, // document the decorations belong to
     decorationsVisible: true
 };
 

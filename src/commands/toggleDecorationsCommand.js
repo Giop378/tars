@@ -9,6 +9,10 @@ function toggleDecorations(context) {
     if (!editor || extensionState.decorations.length === 0) {
         return;
     }
+    // the decorations belong only to the explained document
+    if (editor.document?.uri.toString() !== extensionState.documentUri) {
+        return;
+    }
 
     if (extensionState.decorationsVisible) {
         extensionState.decorations.forEach(({ type }) => {
