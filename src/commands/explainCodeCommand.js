@@ -81,6 +81,7 @@ async function explainCodeCommand(context) {
 		);
 
 		targets = isConstructBased ? constructs : [{
+			name: document.getText(),
 			sourceCode: document.getText(),
 			range: new vscode.Range(0, 0, document.lineCount, 0)
 		}];
