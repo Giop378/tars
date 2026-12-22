@@ -53,9 +53,6 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		({ extensionState } = h.carica('src/utils/extensionUtils.js'));
 	}
 
-	suiteSetup(() => h.salvaCacheEsistente());
-	suiteTeardown(() => h.ripristinaCacheEsistente());
-
 	setup(() => {
 		h.eliminaCache();
 		caricaModuli();

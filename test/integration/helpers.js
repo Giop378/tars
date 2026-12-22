@@ -18,7 +18,6 @@ const CARTELLA_DI_LAVORO = path.join(RADICE, 'test', 'integration', 'cartella-di
 
 // File in cui cache.js salva le spiegazioni (accanto al modulo).
 const FILE_CACHE = path.join(RADICE, 'src', 'utils', 'explanationCache.json');
-const FILE_COPIA_CACHE = FILE_CACHE + '.copia-integrazione';
 
 // ---------------------------------------------------------------------------------------------
 // Caricamento dei moduli e ripristino dello stato
@@ -48,21 +47,7 @@ function carica(relativo) {
 	return require(path.join(RADICE, relativo));
 }
 
-/** Mette da parte la cache delle spiegazioni presente su disco (uso reale dell'estensione). */
-function salvaCacheEsistente() {
-	if (fs.existsSync(FILE_CACHE)) {
-		fs.renameSync(FILE_CACHE, FILE_COPIA_CACHE);
-	}
-}
-
-/** Elimina la cache creata dai test e ripristina quella messa da parte. */
-function ripristinaCacheEsistente() {
-	eliminaCache();
-	if (fs.existsSync(FILE_COPIA_CACHE)) {
-		fs.renameSync(FILE_COPIA_CACHE, FILE_CACHE);
-	}
-}
-
+/** Elimina la cache su file: in src/utils/ la creano solo i test (l'estensione usa quella in dist/). */
 const eliminaCache = () => fs.rmSync(FILE_CACHE, { force: true });
 
 /** Contenuto della cache su disco (oggetto vuoto se il file non esiste). */
@@ -383,8 +368,6 @@ module.exports = {
 	RIGHE_MANUALE,
 	scaricaModuliTars,
 	carica,
-	salvaCacheEsistente,
-	ripristinaCacheEsistente,
 	eliminaCache,
 	leggiCache,
 	chiudiEditor,

@@ -22,9 +22,6 @@ suite('Integrazione: attivazione dell\'estensione', () => {
 	let registrazioni;
 	let estensione;
 
-	suiteSetup(() => h.salvaCacheEsistente());
-	suiteTeardown(() => h.ripristinaCacheEsistente());
-
 	setup(() => {
 		h.eliminaCache();
 		h.scaricaModuliTars();

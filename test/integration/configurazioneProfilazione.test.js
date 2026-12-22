@@ -27,9 +27,6 @@ suite('Integrazione: configurazione e profilazione', () => {
 	let tomCommand;
 	let explainCodeCommand;
 
-	suiteSetup(() => h.salvaCacheEsistente());
-	suiteTeardown(() => h.ripristinaCacheEsistente());
-
 	setup(() => {
 		h.eliminaCache();
 		h.scaricaModuliTars();
