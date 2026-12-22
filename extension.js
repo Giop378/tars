@@ -16,6 +16,7 @@ function activate(context) {
 	const commands = [
 		{
 			name: 'tars.explain-code', callback: async () => {
+				if (!vscode.window.activeTextEditor) return;
 				await explainCodeCommand(context);
 				vscode.window.showInformationMessage("Task Completed!");
 			}
