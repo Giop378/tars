@@ -74,14 +74,14 @@ const PAROLE_EMBEDDING = ['sconto', 'carrello', 'ordini', 'spedizion'];
 
 /** Vettore finto: una dimensione per parola chiave, più una componente minima per evitare vettori nulli. */
 function vettore(testo) {
-	const minuscolo = String(testo).toLowerCase();
+	const minuscolo = testo.toLowerCase();
 	return [...PAROLE_EMBEDDING.map((parola) => (minuscolo.includes(parola) ? 1 : 0)), 0.01];
 }
 
 /**
  * Sostituisce il calcolo degli embedding di Ollama (sul prototipo, così vale anche per le istanze
  * create dopo il ricaricamento dei moduli). Con `errore` entrambe le chiamate falliscono, come con
- * Ollama non raggiungibile.
+ * Ollama non raggiungibile. Una query che non è un testo è rifiutata: al servizio arriverebbe null.
  * @param {{errore?: Error}} opzioni
  */
 function stubEmbedding({ errore } = {}) {
@@ -92,7 +92,12 @@ function stubEmbedding({ errore } = {}) {
 		query.rejects(errore);
 	} else {
 		documenti.callsFake(async (testi) => testi.map(vettore));
-		query.callsFake(async (testo) => vettore(testo));
+		query.callsFake(async (testo) => {
+			if (typeof testo !== 'string') {
+				throw new TypeError(`Query non valida: ${testo}`);
+			}
+			return vettore(testo);
+		});
 	}
 	return { documenti, query };
 }

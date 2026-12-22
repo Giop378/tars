@@ -158,6 +158,7 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		await explainCodeCommand(contesto);
 
 		assert.deepStrictEqual(chiamate.map((c) => c.codice), [documento.getText()]);
+		assert.deepStrictEqual(embedding.query.args, [[documento.getText()]], 'la documentazione è cercata con il testo del documento');
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), [
 			{ riga: 0, testo: 'Spiegazione di Elenco delle attività', colore: VIOLA },
 		]);
@@ -369,11 +370,16 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		toggleDecorations(contesto);
 
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili(altro.document)), []);
+		// Lo stato delle spiegazioni originali non è cambiato: sul loro documento il comando le mostra di nuovo.
+		const spiegato = await h.apriFile('spiegato.js');
+		decorazioni.usa(spiegato);
+		toggleDecorations(contesto);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili(spiegato.document)), decorazioniAttese());
 	});
 
 	test('IT-36 nella stessa sessione, con il profilo invariato, le spiegazioni sono lette dalla cache in memoria', async () => {
 		const chiamate = h.stubModello();
-		await apriSpiegato();
+		const decorazioni = await apriSpiegato();
 		await explainCodeCommand(contesto);
 		assert.strictEqual(chiamate.length, UNITA.length);
 		// Senza il file su disco le spiegazioni possono arrivare solo dalla memoria.
@@ -383,5 +389,6 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 
 		assert.strictEqual(chiamate.length, UNITA.length, 'nessuna nuova richiesta al modello');
 		assert.strictEqual(embedding.query.callCount, 2 * UNITA.length, 'il recupero avviene comunque per ogni unità');
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
 	});
 });

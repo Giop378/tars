@@ -62,17 +62,22 @@ suite('Integrazione: indicizzazione e recupero documentale', () => {
 
 	test('IT-02 retrieve restituisce i tre frammenti indicizzati più simili alla query, con il PDF di origine', async () => {
 		preparaCartellaConPdf();
-		const { query } = h.stubEmbedding();
+		h.scriviPdf(path.join(cartella, 'promozioni.pdf'), ['Lo sconto di benvenuto vale per il primo acquisto.']);
+		h.scriviPdf(path.join(cartella, 'consegne.pdf'), ['Le spedizioni internazionali richiedono dieci giorni.']);
+		const { documenti, query } = h.stubEmbedding();
 		await indexProjectCommand({});
+		const frammenti = documenti.firstCall.args[0];
+		const pertinenti = frammenti.filter((f) => f.toLowerCase().includes('sconto'));
+		assert.strictEqual(pertinenti.length, 3);
+		assert.ok(frammenti.length > pertinenti.length, 'sono indicizzati anche frammenti non pertinenti');
 
 		const risultati = await retrieve('calcolaSconto');
 
 		assert.ok(query.calledOnceWithExactly('calcolaSconto'));
-		assert.strictEqual(risultati.length, 3);
-		const [documento, punteggio] = risultati[0];
-		assert.ok(documento.pageContent.includes('calcolaSconto applica uno sconto'));
-		assert.strictEqual(documento.metadata.source, path.join(cartella, 'docs', 'manuale.pdf'));
-		assert.strictEqual(typeof punteggio, 'number');
+		assert.deepStrictEqual(risultati.map(([d]) => d.pageContent).sort(), [...pertinenti].sort());
+		// Il frammento che parla solo di sconti è il più simile; gli altri due vengono dal manuale.
+		const manuale = path.join(cartella, 'docs', 'manuale.pdf');
+		assert.deepStrictEqual(risultati.map(([d]) => d.metadata.source), [path.join(cartella, 'promozioni.pdf'), manuale, manuale]);
 		const punteggi = risultati.map(([, p]) => p);
 		assert.deepStrictEqual(punteggi, [...punteggi].sort((a, b) => b - a));
 	});
@@ -139,11 +144,14 @@ suite('Integrazione: indicizzazione e recupero documentale', () => {
 		preparaCartellaConPdf();
 		const { documenti } = h.stubEmbedding();
 		await indexProjectCommand({});
+		// Senza il primo PDF nella cartella, i suoi frammenti possono venire solo dall'archivio già popolato.
+		fs.rmSync(path.join(cartella, 'docs', 'manuale.pdf'));
 		h.scriviPdf(path.join(cartella, 'consegne.pdf'), ['Le spedizioni internazionali richiedono dieci giorni.']);
 
 		await indexProjectCommand({});
 
 		assert.strictEqual(documenti.callCount, 2);
+		assert.deepStrictEqual(documenti.secondCall.args[0], ['Le spedizioni internazionali richiedono dieci giorni.']);
 		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['Project Completely Indexed', 'Project Completely Indexed']);
 		assert.strictEqual(notifiche.errore.callCount, 0);
 		const [[nuovo]] = await retrieve('spedizioni');
