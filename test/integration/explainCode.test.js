@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34 e IT-36).
+// IT-34, IT-36 e IT-37).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -390,5 +390,23 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.strictEqual(chiamate.length, UNITA.length, 'nessuna nuova richiesta al modello');
 		assert.strictEqual(embedding.query.callCount, 2 * UNITA.length, 'il recupero avviene comunque per ogni unità');
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+	});
+
+	test('IT-37 le parti di una risposta con testo vuoto o di soli spazi sono ignorate e le altre parti sono decorate', async () => {
+		// Due parti ignorate per unità: l'alternanza dei colori delle parti decorate non cambia.
+		const chiamate = h.stubModello((codice) => ({
+			results: [
+				{ text: '', description: 'Parte senza testo' },
+				{ text: ' \n\t', description: 'Parte di soli spazi' },
+				...h.spiegaPrimaRiga(codice).results,
+			],
+		}));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, UNITA.length);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+		assert.strictEqual(notifiche.errore.callCount, 0);
 	});
 });
