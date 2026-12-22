@@ -126,7 +126,6 @@ async function explainCodeCommand(context) {
 
 		// show decorations in editor
 		for (const element of outputList) {
-			elementIndex += 1;
 			const matchText = element["text"];
 			const rawText = document.getText(construct.range).replace(/\s+/g, ' ').trim();
 			const matchClean = matchText.replace(/\s+/g, ' ').trim();
@@ -139,7 +138,10 @@ async function explainCodeCommand(context) {
 				}
 				// The decorations returned by decorateExplanation are applied and stored in the shared extension state.
 				// This enables toggling, clearing, or reapplying.
-				extensionState.decorations.push(...decorateExplanation(editor, document, element, elementIndex, matchText));
+				const decorations = decorateExplanation(editor, document, element, elementIndex + 1, matchText);
+				// count only the parts actually shown, so that the border colors alternate
+				if (decorations.length > 0) elementIndex += 1;
+				extensionState.decorations.push(...decorations);
 				extensionState.decorationsVisible = true;
 			}
 			else {
