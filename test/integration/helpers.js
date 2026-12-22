@@ -107,27 +107,32 @@ function stubEmbedding({ errore } = {}) {
 	return { documenti, query };
 }
 
+// Titoli delle sezioni del prompt composto dal Planner.
+const TITOLI_PROMPT = {
+	profilo: 'User mental state',
+	codiceImportato: 'Imported Code',
+	codice: 'Source code That you will describe',
+	contesto: 'Documentation Context',
+};
+
 /**
  * Estrae dal messaggio utente del Planner le sezioni del prompt (profilo, codice importato,
- * codice da spiegare, contesto documentale).
+ * codice da spiegare, contesto documentale); una sezione assente vale undefined. Una sezione
+ * termina al titolo noto successivo, qualunque sia l'indentazione: i test non dipendono così dagli
+ * spazi del prompt e un titolo Markdown nel codice o nei documenti non interrompe la sezione.
  * @param {string} testo
  */
 function sezioniPrompt(testo) {
-	const sezione = (titolo) => {
-		const inizio = testo.indexOf(`## ${titolo}:`);
-		if (inizio === -1) {
+	const titolo = new RegExp(`^[ \\t]*## (${Object.values(TITOLI_PROMPT).join('|')}):`, 'gm');
+	const trovati = [...testo.matchAll(titolo)];
+	const sezione = (nome) => {
+		const n = trovati.findIndex((t) => t[1] === nome);
+		if (n === -1) {
 			return undefined;
 		}
-		const resto = testo.slice(inizio + titolo.length + 4);
-		const fine = resto.indexOf('\n            ## ');
-		return (fine === -1 ? resto : resto.slice(0, fine)).trim();
+		return testo.slice(trovati[n].index + trovati[n][0].length, trovati[n + 1]?.index).trim();
 	};
-	return {
-		profilo: sezione('User mental state'),
-		codiceImportato: sezione('Imported Code'),
-		codice: sezione('Source code That you will describe'),
-		contesto: sezione('Documentation Context'),
-	};
+	return Object.fromEntries(Object.entries(TITOLI_PROMPT).map(([chiave, nome]) => [chiave, sezione(nome)]));
 }
 
 /** Risposta predefinita del modello: spiega la prima riga del codice ricevuto. */
