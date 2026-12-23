@@ -2,6 +2,7 @@
 // Prepara una copia separata di VS Code nella versione fissata, con una cartella delle estensioni
 // propria (mai quella dello sviluppatore), e passa all'estensione l'indirizzo dello stub di OpenAI.
 import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 
@@ -23,6 +24,10 @@ if (!(await portaLibera(PORTA_OLLAMA))) {
 	console.error(`La porta ${PORTA_OLLAMA} è occupata: chiudere Ollama prima dei test di sistema.`);
 	process.exit(1);
 }
+
+// Le estensioni dell'esecuzione precedente si tolgono: con TARS già installato VS Code può rifiutare
+// di reinstallarlo. La cartella contiene solo ciò che vi installa ExTester.
+rmSync(`${RISORSE}/extensions`, { recursive: true, force: true });
 
 const risultato = spawnSync('npx', [
 	'extest', 'setup-and-run', 'test/system/**/*.test.js',

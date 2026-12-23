@@ -1,7 +1,7 @@
 import globals from "globals";
 
 export default [{
-    ignores: ["dist/**", ".vscode-test/**", "test-resources/**", "coverage/**"],
+    ignores: ["dist/**", ".vscode-test/**", "test-resources/**", "coverage/**", "test/system/cartelle-di-lavoro/**"],
 }, {
     files: ["**/*.js"],
     languageOptions: {
