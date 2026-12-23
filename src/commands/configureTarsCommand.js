@@ -97,6 +97,12 @@ function viewPanel() {
                 color: #bbbbbb;
                 margin-top: 5px;
             }
+
+            .error {
+                font-size: 12px;
+                color: #f48771;
+                margin-top: 5px;
+            }
         </style>
     </head>
 
@@ -119,6 +125,7 @@ function viewPanel() {
 
             <label for="apiKey">OpenAI API Key</label>
             <input type="password" id="apiKey" placeholder="sk-...">
+            <div id="apiKeyError" class="error" role="alert"></div>
 
             <div class="description">
                 Your API key will be stored inside VSCode global state.
@@ -133,9 +140,12 @@ function viewPanel() {
             function submitConfig() {
                 const llmName = document.getElementById("llmName").value;
                 const apiKey = document.getElementById("apiKey").value;
+                const apiKeyError = document.getElementById("apiKeyError");
+                apiKeyError.textContent = "";
 
                 if (!apiKey || apiKey.trim() === "") {
-                    alert("Please insert your OpenAI API Key.");
+                    // alert() is blocked inside VS Code webviews
+                    apiKeyError.textContent = "Please insert your OpenAI API Key.";
                     return;
                 }
 
