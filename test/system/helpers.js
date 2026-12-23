@@ -6,7 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { VSBrowser, Workbench, WebView, EditorView, By } = require('vscode-extension-tester');
+const { VSBrowser, Workbench, WebView, EditorView, TextEditor, By } = require('vscode-extension-tester');
 const { openai, ollama, codiceDaSpiegare } = require('./stub/stubServizi');
 
 const ATTESA = 15000;
@@ -64,6 +64,9 @@ function creaCartelleDiLavoro() {
 	radiceCopie = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'tars-sistema-'));
 	fs.cpSync(path.join(__dirname, 'cartelle-di-lavoro'), radiceCopie, { recursive: true });
 }
+
+/** Contenuto di un file della cartella standard. */
+const contenuto = (nome) => fs.readFileSync(path.join(__dirname, 'cartelle-di-lavoro', 'standard', nome), 'utf8');
 
 function eliminaCartelleDiLavoro() {
 	if (radiceCopie) {
@@ -211,13 +214,28 @@ const riepilogoProfilo = (p) => [
  * @param {object|null} [precondizioni.profilo] null: azzerato con Flush Tars State (P0)
  * @param {boolean} [precondizioni.documenti] true: archivio con documentazione.pdf indicizzato (D1)
  * @param {string} [precondizioni.cartella] cartella di lavoro
+ * @param {boolean} [precondizioni.datiUtenteNuovi] true: riavvia VS Code con dati utente nuovi, cioè con
+ * configurazione e profilo mai salvati (N0)
+ * @param {boolean} [precondizioni.conservaCache] true: mantiene le spiegazioni salvate in precedenza
  */
-async function prepara({ configurazione = null, profilo = null, documenti = false, cartella = 'standard' } = {}) {
+async function prepara({
+	configurazione = null, profilo = null, documenti = false, cartella = 'standard', datiUtenteNuovi = false,
+	conservaCache = false,
+} = {}) {
 	await driver().switchTo().defaultContent();
 	await chiudiEditor();
-	fs.rmSync(fileCache(), { force: true });
-	if (cartellaAperta === cartella) {
-		// Azzera lo stato in memoria dell'estensione, non quello globale.
+	if (!conservaCache) {
+		fs.rmSync(fileCache(), { force: true });
+	}
+	if (datiUtenteNuovi) {
+		// A ogni avvio ExTester ricrea la cartella dei dati utente; la ricarica invece la conserva.
+		const vscode = VSBrowser.instance;
+		await vscode.quit();
+		await vscode.start(vscode.codePath, [path.join(radiceCopie, cartella)]);
+		await vscode.waitForWorkbench();
+		cartellaAperta = cartella;
+	} else if (cartellaAperta === cartella) {
+		// Azzera lo stato in memoria dell'estensione, non la cache su file.
 		await VSBrowser.instance.reloadWindow();
 	} else {
 		await VSBrowser.instance.openResources(path.join(radiceCopie, cartella));
@@ -233,7 +251,9 @@ async function prepara({ configurazione = null, profilo = null, documenti = fals
 		await attendiNotifica('Configuration saved!');
 		await chiudiEditor();
 	}
-	await esegui('Flush Tars State');
+	if (!datiUtenteNuovi) {
+		await esegui('Flush Tars State');
+	}
 	if (profilo) {
 		await esegui('Theory Of Mind Profiler');
 		await compilaProfilo(profilo);
@@ -287,31 +307,77 @@ async function leggiDecorazioni() {
 		return trovate.sort((a, b) => a.alto - b.alto).map(({ riga, spiegazione }) => ({ riga, spiegazione }));`);
 }
 
-/**
- * Oracolo comune "spiegazione completata" su esempio.js con R-OA1 e R-OL1 (sezione 2.2 della
- * specifica): notifiche, richieste ai due servizi e decorazioni.
- */
-async function verificaSpiegazioneCompletata({ modello = 'gpt-4o', profilo = P1 } = {}) {
-	await attendiNotifica('Task Completed!');
-	const notifiche = await leggiNotifiche();
-	assert.deepStrictEqual(notifiche.map((n) => n.testo), ['Starting Agent...', 'Task Completed!']);
+/** Colori del bordo sinistro delle righe decorate nell'editor attivo, dall'alto in basso. */
+async function leggiColoriBordi() {
+	return driver().executeScript(`
+		return [...document.querySelectorAll('.editor-group-container.active .monaco-editor .view-overlays .cdr')]
+			.map((parte) => ({ stile: getComputedStyle(parte), alto: parte.getBoundingClientRect().top }))
+			.filter(({ stile }) => stile.borderLeftStyle === 'solid' && stile.borderLeftWidth !== '0px')
+			.sort((a, b) => a.alto - b.alto)
+			.map(({ stile }) => stile.borderLeftColor);`);
+}
 
-	assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), [
-		'function somma(a, b) {\n  return a + b;\n}',
-		'function prodotto(a, b) {\n  return a * b;\n}',
-	]);
-	for (const { corpo } of openai.richieste) {
-		assert.strictEqual(corpo.model, modello);
+/** Seleziona nell'editor attivo il testo dato. */
+const seleziona = (testo) => new TextEditor().selectText(testo);
+
+// Codice delle funzioni dei file di prova.
+const SOMMA = 'function somma(a, b) {\n  return a + b;\n}';
+const PRODOTTO = 'function prodotto(a, b) {\n  return a * b;\n}';
+
+/** Decorazioni attese: una spiegazione per ciascuna riga, numerate da `prima` in poi. */
+const decorazioniAttese = (righe, prima = 1) =>
+	righe.map((riga, i) => ({ riga, spiegazione: `Spiegazione di prova ${prima + i}` }));
+
+const DECORAZIONI_ESEMPIO = decorazioniAttese(['function somma(a, b) {', 'function prodotto(a, b) {']);
+
+/** Testo del messaggio con profilo, codice importato, codice da spiegare e documentazione. */
+const testoRichiesta = ({ corpo }) => corpo.messages.at(-1).content;
+
+/** Codice importato contenuto in una richiesta a OpenAI (vuoto se assente). */
+const codiceImportato = (richiesta) =>
+	testoRichiesta(richiesta).split('## Imported Code:')[1].split('## Source code That you will describe:')[0].trim();
+
+/** Testi inviati a Ollama, uno per ogni testo di ogni richiesta. */
+const testiOllama = () => ollama.richieste.flatMap(({ corpo }) => corpo.input);
+
+/**
+ * Oracolo comune "spiegazione completata" (sezione 2.2 della specifica): notifiche, richieste ai due
+ * servizi e decorazioni. I valori predefiniti sono quelli di esempio.js nello stato Base, con R-OA1 e R-OL1.
+ * @param {object} atteso
+ * @param {string} [atteso.modello]
+ * @param {object} [atteso.profilo] risposte presenti nelle richieste
+ * @param {string[]} [atteso.notificheIniziali] notifiche che precedono Starting Agent...
+ * @param {string[]} [atteso.codici] codice da spiegare di ogni richiesta a OpenAI
+ * @param {string[]} [atteso.recuperi] testo di ogni richiesta di recupero a Ollama
+ * @param {{riga: string, spiegazione: string}[]} [atteso.decorazioni]
+ * @param {number} [atteso.scadenza] attesa massima di Task Completed!
+ */
+async function verificaSpiegazioneCompletata({
+	modello = 'gpt-4o', profilo = P1, notificheIniziali = [], codici = [SOMMA, PRODOTTO],
+	recuperi = ['somma', 'prodotto'], decorazioni = DECORAZIONI_ESEMPIO, scadenza,
+} = {}) {
+	await attendiNotifica('Task Completed!', scadenza);
+	const notifiche = await leggiNotifiche();
+	assert.deepStrictEqual(notifiche.map((n) => n.testo), [...notificheIniziali, 'Starting Agent...', 'Task Completed!']);
+
+	assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), codici);
+	for (const richiesta of openai.richieste) {
+		assert.strictEqual(richiesta.corpo.model, modello);
 		for (const risposta of Object.values(profilo)) {
-			assert.ok(corpo.messages.at(-1).content.includes(risposta), `Profilo senza "${risposta}" nella richiesta`);
+			assert.ok(testoRichiesta(richiesta).includes(risposta), `Profilo senza "${risposta}" nella richiesta`);
 		}
 	}
-	assert.deepStrictEqual(ollama.richieste.map((r) => [r.corpo.input].flat()), [['somma'], ['prodotto']]);
+	assert.deepStrictEqual(testiOllama(), recuperi);
 
-	assert.deepStrictEqual(await leggiDecorazioni(), [
-		{ riga: 'function somma(a, b) {', spiegazione: 'Spiegazione di prova 1' },
-		{ riga: 'function prodotto(a, b) {', spiegazione: 'Spiegazione di prova 2' },
-	]);
+	assert.deepStrictEqual(await leggiDecorazioni(), decorazioni);
+}
+
+/** Esegue Explain Code su esempio.js, verifica la spiegazione completata e cancella le notifiche. */
+async function spiegaEsempio() {
+	await apriFile('esempio.js');
+	await esegui('Explain Code');
+	await verificaSpiegazioneCompletata();
+	await cancellaNotifiche();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -325,9 +391,6 @@ const MARCATORE = 'TARS-DOC-MARKER';
 const RICHIESTE_CON_ERRORE = 7;
 const ATTESA_TENTATIVI = 150000;
 const DURATA_CON_TENTATIVI = 240000;
-
-/** Testi inviati a Ollama, uno per ogni testo di ogni richiesta. */
-const testiOllama = () => ollama.richieste.flatMap(({ corpo }) => corpo.input);
 
 /** Attende che il client degli embedding abbia esaurito i tentativi. */
 const attendiTentativi = () => attendi(() => ollama.richieste.length, (n) => n >= RICHIESTE_CON_ERRORE,
@@ -344,20 +407,26 @@ async function verificaArchivioConExplainCode({ conDocumenti }) {
 	await apriFile('esempio.js');
 	await esegui('Explain Code');
 	await verificaSpiegazioneCompletata();
-	for (const { corpo } of openai.richieste) {
-		const testo = corpo.messages.at(-1).content;
-		assert.strictEqual(testo.includes('Documentation Context'), conDocumenti, 'Contesto documentale nella richiesta');
-		assert.strictEqual(testo.includes(MARCATORE), conDocumenti, 'Marcatore del documento nella richiesta');
+	verificaContestoDocumentale(conDocumenti);
+}
+
+/** Verifica che tutte le richieste a OpenAI abbiano, o non abbiano, il frammento di documentazione.pdf. */
+function verificaContestoDocumentale(presente) {
+	for (const testo of openai.richieste.map(testoRichiesta)) {
+		assert.strictEqual(testo.includes('Documentation Context'), presente, 'Contesto documentale nella richiesta');
+		assert.strictEqual(testo.includes(MARCATORE), presente, 'Marcatore del documento nella richiesta');
 	}
 }
 
 module.exports = {
-	C1, P1, P2, DOMANDE, MARCATORE, RICHIESTE_CON_ERRORE, DURATA_CON_TENTATIVI,
+	C1, P1, P2, DOMANDE, MARCATORE, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, DURATA_CON_TENTATIVI,
+	SOMMA, PRODOTTO, DECORAZIONI_ESEMPIO,
 	driver, pausa, attendi,
-	creaCartelleDiLavoro, eliminaCartelleDiLavoro,
+	creaCartelleDiLavoro, eliminaCartelleDiLavoro, contenuto,
 	esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche,
 	titoliEditor, chiudiEditor, nelPannello, premi,
 	compilaConfigurazione, selezionaRisposte, compilaProfilo, riepilogoProfilo,
-	prepara, apriFile, leggiDecorazioni, verificaSpiegazioneCompletata,
-	testiOllama, attendiTentativi, verificaArchivioConExplainCode,
+	prepara, apriFile, seleziona, leggiDecorazioni, leggiColoriBordi, decorazioniAttese,
+	testoRichiesta, codiceImportato, testiOllama, verificaSpiegazioneCompletata, spiegaEsempio,
+	attendiTentativi, verificaContestoDocumentale, verificaArchivioConExplainCode,
 };

@@ -1,0 +1,306 @@
+// Test di sistema del comando Explain Code (TC_21…TC_41).
+const assert = require('assert');
+const { openai, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare } = require('./stub/stubServizi');
+const {
+	C1, P1, SOMMA, PRODOTTO, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, pausa, attendi, contenuto, prepara,
+	esegui, leggiNotifiche, attendiNotifica, titoliEditor, compilaConfigurazione, compilaProfilo, apriFile, seleziona,
+	leggiDecorazioni, leggiColoriBordi, decorazioniAttese,
+	testoRichiesta, codiceImportato, testiOllama, verificaSpiegazioneCompletata, spiegaEsempio,
+	verificaContestoDocumentale,
+} = require('./helpers');
+
+/** Stato Base, con le variazioni date, e file aperto nell'editor. */
+async function preparaBase({ file = 'esempio.js', conSimboli = true, ...variazioni } = {}) {
+	await prepara({ configurazione: C1, profilo: P1, ...variazioni });
+	await apriFile(file, { conSimboli });
+}
+
+/** L'unica richiesta a OpenAI il cui codice da spiegare inizia con il testo dato. */
+const richiestaCon = (inizio) => {
+	const trovate = openai.richieste.filter((r) => codiceDaSpiegare(r).startsWith(inizio));
+	assert.strictEqual(trovate.length, 1, `Richieste con "${inizio}"`);
+	return trovate[0];
+};
+
+suite('Explain Code', () => {
+	test('TC_21 con una selezione spiega solo il testo selezionato', async () => {
+		await preparaBase();
+		await seleziona('return a + b;');
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			codici: ['return a + b;'],
+			recuperi: ['return a + b;'],
+			decorazioni: decorazioniAttese(['  return a + b;']),
+		});
+	});
+
+	test('TC_22 spiega le funzioni del documento', async () => {
+		await preparaBase();
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata();
+		verificaContestoDocumentale(false);
+		assert.deepStrictEqual(openai.richieste.map(codiceImportato), ['', '']);
+	});
+
+	test('TC_23 senza funzioni, classi o metodi spiega l\'intero documento', async () => {
+		await preparaBase({ file: 'istruzioni.js', conSimboli: false });
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			codici: [contenuto('istruzioni.js').trim()],
+			recuperi: [contenuto('istruzioni.js')],
+			decorazioni: decorazioniAttese(['console.log("inizio");']),
+		});
+	});
+
+	test('TC_24 divide una classe in dichiarazione e metodo', async () => {
+		await preparaBase({ file: 'classe.js' });
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			codici: [
+				'class Contatore {\n  constructor() {\n    this.valore = 0;\n  }',
+				'incrementa() {\n    this.valore += 1;\n  }',
+			],
+			recuperi: ['Contatore', 'incrementa'],
+			decorazioni: decorazioniAttese(['class Contatore {', '  incrementa() {']),
+		});
+	});
+
+	test('TC_25 include nella richiesta il codice della funzione importata usata', async () => {
+		await preparaBase({ file: 'principale.js' });
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			codici: ['const { somma } = require("./esempio");', 'function calcola(a, b) {\n  return somma(a, b);\n}'],
+			recuperi: ['somma', 'calcola'],
+			decorazioni: decorazioniAttese(['const { somma } = require("./esempio");', 'function calcola(a, b) {']),
+		});
+		const importato = codiceImportato(richiestaCon('function calcola'));
+		assert.ok(importato.includes(SOMMA), 'Codice di somma assente');
+		assert.ok(!importato.includes('prodotto'), 'Codice di prodotto presente, ma non usato');
+	});
+
+	test('TC_26 ignora l\'import di un file assente', async () => {
+		await preparaBase({ file: 'mancante.js' });
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			codici: ['const assente = require("./assente");', 'function usa() {\n  return assente;\n}'],
+			recuperi: ['assente', 'usa'],
+			decorazioni: decorazioniAttese(['const assente = require("./assente");', 'function usa() {']),
+		});
+		assert.strictEqual(codiceImportato(richiestaCon('function usa')), '');
+	});
+
+	test('TC_27 con il profilo azzerato spiega senza aprire il questionario', async () => {
+		await preparaBase({ profilo: null });
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({ profilo: {} });
+		assert.deepStrictEqual(await titoliEditor(), ['esempio.js']);
+		for (const richiesta of openai.richieste) {
+			const profilo = testoRichiesta(richiesta).split('User profile:')[1].split('## Imported Code:')[0];
+			assert.deepStrictEqual(profilo.trim().split('\n').map((riga) => riga.trim()), [
+				'- experience: N/A', '- role: N/A', '- purpose: N/A', '- explanation style: N/A',
+				'- languages: N/A', '- goal: N/A', '- tone: N/A',
+			]);
+		}
+	});
+
+	test('TC_28 include nella richiesta i documenti indicizzati', async () => {
+		await preparaBase({ documenti: true });
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata();
+		verificaContestoDocumentale(true);
+	});
+
+	test('TC_29 riusa le spiegazioni salvate in una sessione precedente', async () => {
+		await preparaBase();
+		await spiegaEsempio();
+		await preparaBase({ conservaCache: true });
+		openai.gestore = RISPOSTE_OPENAI['R-OA4'];
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({ codici: [] });
+	});
+
+	test('TC_30 una nuova esecuzione sostituisce le decorazioni, gestite poi da Toggle Decorations', async () => {
+		await preparaBase();
+		await spiegaEsempio();
+		openai.ripristina();
+		ollama.ripristina();
+
+		await esegui('Explain Code');
+		await verificaSpiegazioneCompletata({ codici: [] });
+		await esegui('Toggle Decorations');
+
+		await attendi(leggiDecorazioni, (elenco) => elenco.length === 0, 'Decorazioni ancora visibili');
+	});
+
+	test('TC_31 decora un secondo documento con le unità nelle stesse posizioni', async () => {
+		await preparaBase();
+		await spiegaEsempio();
+		await apriFile('esempio2.js');
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			codici: [
+				SOMMA, PRODOTTO,
+				'function media(a, b) {\n  return (a + b) / 2;\n}', 'function rapporto(a, b) {\n  return a / b;\n}',
+			],
+			recuperi: ['somma', 'prodotto', 'media', 'rapporto'],
+			decorazioni: decorazioniAttese(['function media(a, b) {', 'function rapporto(a, b) {'], 3),
+		});
+	});
+
+	test('TC_32 mostra una decorazione per ogni parte, con bordi di colore alternato', async () => {
+		await preparaBase();
+		openai.gestore = RISPOSTE_OPENAI['R-OA2'];
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			decorazioni: [
+				{ riga: 'function somma(a, b) {', spiegazione: 'Spiegazione di prova 1.1' },
+				{ riga: '  return a + b;', spiegazione: 'Spiegazione di prova 1.2' },
+				{ riga: 'function prodotto(a, b) {', spiegazione: 'Spiegazione di prova 2.1' },
+				{ riga: '  return a * b;', spiegazione: 'Spiegazione di prova 2.2' },
+			],
+		});
+		const colori = await leggiColoriBordi();
+		assert.strictEqual(colori.length, 4);
+		assert.notStrictEqual(colori[0], colori[1]);
+		assert.deepStrictEqual(colori, [colori[0], colori[1], colori[0], colori[1]]);
+	});
+
+	test('TC_33 senza parti spiegate non mostra decorazioni né avvisi', async () => {
+		await preparaBase();
+		openai.gestore = RISPOSTE_OPENAI['R-OA3'];
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({ decorazioni: [] });
+	});
+
+	test('TC_34 avvisa se il testo spiegato non è nel codice', async () => {
+		await preparaBase();
+		openai.gestore = RISPOSTE_OPENAI['R-OA4'];
+
+		await esegui('Explain Code');
+
+		await attendiNotifica('Task Completed!');
+		const testi = (await leggiNotifiche()).map((n) => n.testo);
+		const avvisi = testi.filter((testo) => testo.includes('No match found'));
+		assert.strictEqual(avvisi.length, 2, `Notifiche: ${JSON.stringify(testi)}`);
+		assert.ok(avvisi.every((testo) => testo.includes('const testoAssente = 42;')));
+		assert.deepStrictEqual(testi.filter((testo) => !avvisi.includes(testo)), ['Starting Agent...', 'Task Completed!']);
+		assert.deepStrictEqual(await leggiDecorazioni(), []);
+	});
+
+	test('TC_35 non mostra il testo delle parti banali', async () => {
+		await preparaBase();
+		openai.gestore = RISPOSTE_OPENAI['R-OA5'];
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			decorazioni: [
+				{ riga: 'function somma(a, b) {', spiegazione: '' },
+				{ riga: 'function prodotto(a, b) {', spiegazione: '' },
+			],
+		});
+	});
+
+	test('TC_36 completa la spiegazione anche se il recupero dei documenti fallisce', async function () {
+		// Due recuperi, ciascuno con tutti i tentativi del client degli embedding.
+		this.timeout(2 * ATTESA_TENTATIVI + 90000);
+		await preparaBase();
+		ollama.gestore = RISPOSTE_OLLAMA['R-OL3'];
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			recuperi: ['somma', 'prodotto'].flatMap((nome) => Array(RICHIESTE_CON_ERRORE).fill(nome)),
+			scadenza: 2 * ATTESA_TENTATIVI,
+		});
+		verificaContestoDocumentale(false);
+	});
+
+	test('TC_37 senza un editor attivo non ha effetto', async () => {
+		await prepara({ configurazione: C1, profilo: P1 });
+
+		await esegui('Explain Code');
+		await pausa(3000); // il comando non dà un segnale di fine: tempo per eventuali effetti
+
+		assert.deepStrictEqual(await leggiNotifiche(), []);
+		assert.deepStrictEqual(await titoliEditor(), []);
+		assert.strictEqual(openai.richieste.length, 0);
+		assert.strictEqual(ollama.richieste.length, 0);
+	});
+
+	test('TC_38 senza configurazione la richiede e poi prosegue', async () => {
+		await preparaBase({ configurazione: null });
+
+		await esegui('Explain Code');
+		await attendi(titoliEditor, (titoli) => titoli.includes('TARS Configuration'), 'Pannello di configurazione non aperto');
+		await compilaConfigurazione({ chiave: 'sk-test-tars' });
+
+		await verificaSpiegazioneCompletata({ notificheIniziali: ['Configuration saved!'] });
+		for (const { intestazioni } of openai.richieste) {
+			assert.strictEqual(intestazioni.authorization, 'Bearer sk-test-tars');
+		}
+	});
+
+	test('TC_39 con un profilo mai salvato propone il questionario e poi prosegue', async () => {
+		await preparaBase({ profilo: null, datiUtenteNuovi: true });
+
+		await esegui('Explain Code');
+		await attendi(titoliEditor, (titoli) => titoli.includes('Theory Of Mind Profiler'), 'Questionario non aperto');
+		await compilaProfilo(P1);
+
+		await verificaSpiegazioneCompletata({ notificheIniziali: ['Configuration saved successfully!'] });
+	});
+
+	test('TC_40 dopo una risposta non conforme elabora l\'unità successiva', async () => {
+		await preparaBase();
+		openai.gestore = (richiesta) => RISPOSTE_OPENAI[openai.richieste.length === 1 ? 'R-OA6' : 'R-OA1'](richiesta);
+
+		await esegui('Explain Code');
+
+		assert.strictEqual((await attendiNotifica(/^Error during Agent execution/)).tipo, 'error');
+		await attendiNotifica('Task Completed!');
+		assert.strictEqual((await leggiNotifiche()).filter((n) => n.tipo === 'error').length, 1);
+		assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), [SOMMA, PRODOTTO]);
+		assert.deepStrictEqual(await leggiDecorazioni(), decorazioniAttese(['function prodotto(a, b) {'], 2));
+	});
+
+	test('TC_41 notifica un errore del servizio OpenAI senza ripetere la richiesta', async () => {
+		await preparaBase();
+		await seleziona('return a + b;');
+		openai.gestore = RISPOSTE_OPENAI['R-OA7'];
+
+		await esegui('Explain Code');
+
+		const errore = await attendiNotifica(/^Error during Agent execution/);
+		assert.strictEqual(errore.tipo, 'error');
+		assert.ok(errore.testo.includes('Invalid API key (stub)'), errore.testo);
+		await pausa(3000); // tempo per un eventuale nuovo tentativo
+		assert.strictEqual(openai.richieste.length, 1);
+		assert.deepStrictEqual(testiOllama(), ['return a + b;']);
+		assert.deepStrictEqual(await leggiDecorazioni(), []);
+	});
+});
