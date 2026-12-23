@@ -14,6 +14,12 @@ function toggleDecorations(context) {
         return;
     }
 
+    // VS Code drops the decorations when the document is no longer shown, and creates a new editor on return
+    if (extensionState.editor && extensionState.editor !== editor) {
+        extensionState.editor = editor;
+        extensionState.decorationsVisible = false;
+    }
+
     if (extensionState.decorationsVisible) {
         extensionState.decorations.forEach(({ type }) => {
             editor.setDecorations(type, []);

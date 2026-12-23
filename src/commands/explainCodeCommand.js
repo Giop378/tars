@@ -31,6 +31,7 @@ async function explainCodeCommand(context) {
 	extensionState.decorations.forEach(({ type }) => type.dispose());
 	extensionState.decorations = []
 	extensionState.documentUri = document.uri.toString()
+	extensionState.editor = editor
 	decoratedIndexes.length = 0
 	toggleDecorations(context)
 
