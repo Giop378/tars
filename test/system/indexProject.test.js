@@ -1,5 +1,6 @@
 // Test di sistema del comando Index Project (TC_48…TC_53).
 const assert = require('assert');
+const { VSBrowser } = require('vscode-extension-tester');
 const { ollama, RISPOSTE_OLLAMA } = require('./stub/stubServizi');
 const {
 	C1, P1, MARCATORE, DURATA_CON_TENTATIVI, pausa, attendi, prepara, esegui, leggiNotifiche, attendiNotifica,
@@ -75,12 +76,18 @@ suite('Index Project', () => {
 		await verificaIndicizzazione();
 	});
 
-	test('TC_53 notifica un PDF non leggibile e non contatta Ollama', async () => {
+	test('TC_53 con un PDF non leggibile il comando fallisce e non contatta Ollama', async () => {
 		await prepara({ cartella: 'pdf-non-leggibile' });
+		// È VS Code a segnalare il fallimento, in una finestra che con --hidden_window non mostra.
+		const attese = VSBrowser.instance.isHiddenWindow
+			? []
+			: [{ tipo: 'finestra', testo: 'Command \'Index Project\' resulted in an error' }];
 
 		await esegui('Index Project');
 
-		await verificaSoloErrore();
+		await attendi(leggiNotifiche, (elenco) => elenco.length >= attese.length, 'Fallimento non segnalato');
+		await pausa(1500); // tempo per eventuali altre notifiche o richieste
+		assert.deepStrictEqual(await leggiNotifiche(), attese);
 		assert.strictEqual(ollama.richieste.length, 0);
 	});
 });
