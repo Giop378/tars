@@ -6,7 +6,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { VSBrowser, Workbench, WebView, EditorView, TextEditor, By } = require('vscode-extension-tester');
+const { VSBrowser, Workbench, WebView, EditorView, TextEditor, ModalDialog, By } = require('vscode-extension-tester');
 const { openai, ollama, codiceDaSpiegare } = require('./stub/stubServizi');
 
 const ATTESA = 15000;
@@ -108,15 +108,47 @@ const centroAperto = async () =>
 const campanellaAttiva = async () =>
 	(await driver().findElements(By.css('[id="status.notifications"] .codicon-bell-dot'))).length > 0;
 
-/** Notifiche presenti, dalla più vecchia: tipo (info, warning, error) e testo su una riga. */
+// Errori mostrati in una finestra, dall'ultima cancellazione delle notifiche.
+let finestreErrore = [];
+
+/**
+ * Registra e chiude la finestra con cui VS Code segnala un comando terminato con un errore non gestito:
+ * finché è aperta blocca l'intera interfaccia. Con --hidden_window VS Code non la mostra.
+ */
+async function chiudiFinestraErrore() {
+	const aperte = () => driver().findElements(By.css('.monaco-dialog-box'));
+	if ((await aperte()).length === 0) {
+		return;
+	}
+	const finestra = new ModalDialog();
+	finestreErrore.push({ tipo: 'finestra', testo: await finestra.getMessage() });
+	await finestra.pushButton('OK');
+	await attendi(aperte, (elenco) => elenco.length === 0, 'Finestra di errore non chiusa');
+}
+
+/**
+ * Notifiche presenti, dalla più vecchia: tipo (info, warning, error) e testo su una riga. In coda, con
+ * tipo "finestra", gli errori mostrati in una finestra.
+ */
 async function leggiNotifiche() {
+	await chiudiFinestraErrore();
 	if (!(await centroAperto())) {
 		// Il centro notifiche non si apre se è vuoto: VS Code vi lascerebbe disegnate le voci cancellate.
 		// I test lo chiudono solo cancellando le notifiche, quindi senza segnale non ce ne sono.
 		if (!(await campanellaAttiva())) {
-			return [];
+			return [...finestreErrore];
 		}
-		await new Workbench().openNotificationsCenter();
+		try {
+			await new Workbench().openNotificationsCenter();
+		} catch (errore) {
+			// La finestra di errore può aprirsi subito prima del clic sulla campanella.
+			const registrate = finestreErrore.length;
+			await chiudiFinestraErrore();
+			if (finestreErrore.length === registrate) {
+				throw errore;
+			}
+			return leggiNotifiche();
+		}
 	}
 	// Lettura in un solo passo: l'elenco può cambiare mentre lo si scorre.
 	const notifiche = await driver().executeScript(`
@@ -124,7 +156,7 @@ async function leggiNotifiche() {
 			tipo: (voce.querySelector('.notification-list-item-icon').className.match(/codicon-(info|warning|error)/) || [])[1],
 			testo: voce.querySelector('.notification-list-item-message').textContent.replace(/\\s+/g, ' ').trim(),
 		}));`);
-	return notifiche.reverse();
+	return [...notifiche.reverse(), ...finestreErrore];
 }
 
 /** Attende una notifica con il testo dato (intero, oppure un'espressione regolare) e la restituisce. */
@@ -136,6 +168,8 @@ async function attendiNotifica(testo, scadenza) {
 }
 
 async function cancellaNotifiche() {
+	await chiudiFinestraErrore();
+	finestreErrore = [];
 	await esegui('Notifications: Clear All Notifications');
 	await attendi(leggiNotifiche, (elenco) => elenco.length === 0, 'Notifiche non cancellate');
 }
@@ -153,6 +187,7 @@ async function nelPannello(azione) {
 	// riferimento non è più valido e il pannello non viene trovato. Per questo si attende che sia pronto.
 	await attendi(() => driver().findElements(By.css('iframe.webview.ready')), (trovati) => trovati.length > 0,
 		'Nessun pannello Webview aperto');
+	await chiudiFinestraErrore();
 	const pannello = new WebView();
 	await pannello.switchToFrame(ATTESA);
 	try {
@@ -223,6 +258,7 @@ async function prepara({
 	conservaCache = false,
 } = {}) {
 	await driver().switchTo().defaultContent();
+	await chiudiFinestraErrore();
 	await chiudiEditor();
 	if (!conservaCache) {
 		fs.rmSync(fileCache(), { force: true });
@@ -280,6 +316,8 @@ async function prepara({
 async function apriFile(nome, { conSimboli = true } = {}) {
 	await VSBrowser.instance.openResources(path.join(radiceCopie, cartellaAperta, nome));
 	await new EditorView().openEditor(nome);
+	// VS Code ripristina la selezione dell'apertura precedente dello stesso file: si toglie.
+	await new TextEditor().setCursor(1, 1);
 	if (conSimboli) {
 		await attendi(() => driver().executeScript(`
 			return [...document.querySelectorAll('.editor-group-container.active .monaco-breadcrumb-item')]
