@@ -144,6 +144,9 @@ I test di sistema avviano due server stub al posto dei servizi esterni: OpenAI (
 all'estensione con `OPENAI_BASE_URL`) e Ollama (porta 11434). **Ollama deve essere chiuso** durante
 i test di sistema: se la porta è occupata il comando si ferma. Non servono chiavi API reali.
 
+I test di sistema durano circa 15 minuti e comandano VS Code dall'esterno: non usare mouse e tastiera nella sua
+finestra. Per non mostrarla: `npm run test:system -- --hidden_window`.
+
 ## 🤝 Contributing
 
 Pull requests, suggestions, and contributions are welcome.  
