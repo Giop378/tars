@@ -181,6 +181,8 @@ function findLooseMatchIndex(documentText, matchText) {
     const target = compressWhitespace(matchText);
     const normalizedDoc = compressWhitespace(documentText);
     const indices = [];
+    // an empty text would match at every position without ever advancing
+    if (!target) return indices;
 
     let searchStart = 0;
 
@@ -220,6 +222,7 @@ function findLooseMatchIndex(documentText, matchText) {
 
 let extensionState = {
     decorations: [],
+    documentUri: undefined, // document the decorations belong to
     decorationsVisible: true
 };
 

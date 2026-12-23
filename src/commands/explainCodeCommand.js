@@ -6,7 +6,8 @@ const { getCachedExplanation, storeExplanation } = require("../utils/cache.js")
 const {
 	normalizeOutputStructure,
 	decorateExplanation,
-	extensionState
+	extensionState,
+	decoratedIndexes
 } = require('../utils/extensionUtils');
 const { runTomQuiz } = require("./tomCommand.js")
 const { configureTars } = require("./configureTarsCommand.js")
@@ -27,7 +28,10 @@ async function explainCodeCommand(context) {
 	const document = editor.document;
 	const agentInstance = agent.compile();
 	// clean up the editor and the extensionState
+	extensionState.decorations.forEach(({ type }) => type.dispose());
 	extensionState.decorations = []
+	extensionState.documentUri = document.uri.toString()
+	decoratedIndexes.length = 0
 	toggleDecorations(context)
 
 	// Retrieve tars configuration (LLM Name and APIs)
@@ -77,6 +81,7 @@ async function explainCodeCommand(context) {
 		);
 
 		targets = isConstructBased ? constructs : [{
+			name: document.getText(),
 			sourceCode: document.getText(),
 			range: new vscode.Range(0, 0, document.lineCount, 0)
 		}];
@@ -121,7 +126,6 @@ async function explainCodeCommand(context) {
 
 		// show decorations in editor
 		for (const element of outputList) {
-			elementIndex += 1;
 			const matchText = element["text"];
 			const rawText = document.getText(construct.range).replace(/\s+/g, ' ').trim();
 			const matchClean = matchText.replace(/\s+/g, ' ').trim();
@@ -134,7 +138,10 @@ async function explainCodeCommand(context) {
 				}
 				// The decorations returned by decorateExplanation are applied and stored in the shared extension state.
 				// This enables toggling, clearing, or reapplying.
-				extensionState.decorations.push(...decorateExplanation(editor, document, element, elementIndex, matchText));
+				const decorations = decorateExplanation(editor, document, element, elementIndex + 1, matchText);
+				// count only the parts actually shown, so that the border colors alternate
+				if (decorations.length > 0) elementIndex += 1;
+				extensionState.decorations.push(...decorations);
 				extensionState.decorationsVisible = true;
 			}
 			else {

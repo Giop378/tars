@@ -15,7 +15,13 @@ const comune = {
 export default defineConfig({
 	tests: [
 		{ label: 'unit', files: 'test/unit/**/*.test.js', ...comune },
-		{ label: 'integration', files: 'test/integration/**/*.test.js', ...comune },
+		{
+			label: 'integration',
+			files: 'test/integration/**/*.test.js',
+			// Cartella aperta in VS Code durante i test: serve alla ricerca dei file importati.
+			workspaceFolder: 'test/integration/cartella-di-lavoro',
+			...comune,
+		},
 	],
 	coverage: {
 		// Tutti i moduli attivi entrano nel calcolo, anche quelli non importati dai test.
