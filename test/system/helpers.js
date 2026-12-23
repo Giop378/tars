@@ -209,9 +209,10 @@ const riepilogoProfilo = (p) => [
  * @param {object} precondizioni
  * @param {object|null} [precondizioni.configurazione] null: assente
  * @param {object|null} [precondizioni.profilo] null: azzerato con Flush Tars State (P0)
+ * @param {boolean} [precondizioni.documenti] true: archivio con documentazione.pdf indicizzato (D1)
  * @param {string} [precondizioni.cartella] cartella di lavoro
  */
-async function prepara({ configurazione = null, profilo = null, cartella = 'standard' } = {}) {
+async function prepara({ configurazione = null, profilo = null, documenti = false, cartella = 'standard' } = {}) {
 	await driver().switchTo().defaultContent();
 	await chiudiEditor();
 	fs.rmSync(fileCache(), { force: true });
@@ -237,6 +238,10 @@ async function prepara({ configurazione = null, profilo = null, cartella = 'stan
 		await esegui('Theory Of Mind Profiler');
 		await compilaProfilo(profilo);
 		await attendiNotifica('Configuration saved successfully!');
+	}
+	if (documenti) {
+		await esegui('Index Project');
+		await attendiNotifica('Project Completely Indexed');
 	}
 	await chiudiEditor();
 	await cancellaNotifiche();
@@ -309,12 +314,50 @@ async function verificaSpiegazioneCompletata({ modello = 'gpt-4o', profilo = P1 
 	]);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Archivio dei documenti
+// ---------------------------------------------------------------------------------------------
+
+const MARCATORE = 'TARS-DOC-MARKER';
+
+// Richieste inviate dal client degli embedding quando Ollama risponde 500: la prima e sei tentativi, con
+// attese crescenti e in parte casuali (fino a circa due minuti). Il test deve durare più dell'attesa.
+const RICHIESTE_CON_ERRORE = 7;
+const ATTESA_TENTATIVI = 150000;
+const DURATA_CON_TENTATIVI = 240000;
+
+/** Testi inviati a Ollama, uno per ogni testo di ogni richiesta. */
+const testiOllama = () => ollama.richieste.flatMap(({ corpo }) => corpo.input);
+
+/** Attende che il client degli embedding abbia esaurito i tentativi. */
+const attendiTentativi = () => attendi(() => ollama.richieste.length, (n) => n >= RICHIESTE_CON_ERRORE,
+	`Tentativi verso Ollama non esauriti (attese ${RICHIESTE_CON_ERRORE} richieste)`, ATTESA_TENTATIVI);
+
+/**
+ * Esegue Explain Code su esempio.js nello stato Base, senza ricaricare la finestra, e verifica la
+ * spiegazione completata e la presenza (o l'assenza) del contesto documentale nelle richieste.
+ */
+async function verificaArchivioConExplainCode({ conDocumenti }) {
+	await cancellaNotifiche();
+	openai.ripristina();
+	ollama.ripristina();
+	await apriFile('esempio.js');
+	await esegui('Explain Code');
+	await verificaSpiegazioneCompletata();
+	for (const { corpo } of openai.richieste) {
+		const testo = corpo.messages.at(-1).content;
+		assert.strictEqual(testo.includes('Documentation Context'), conDocumenti, 'Contesto documentale nella richiesta');
+		assert.strictEqual(testo.includes(MARCATORE), conDocumenti, 'Marcatore del documento nella richiesta');
+	}
+}
+
 module.exports = {
-	C1, P1, P2, DOMANDE,
+	C1, P1, P2, DOMANDE, MARCATORE, RICHIESTE_CON_ERRORE, DURATA_CON_TENTATIVI,
 	driver, pausa, attendi,
 	creaCartelleDiLavoro, eliminaCartelleDiLavoro,
 	esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche,
 	titoliEditor, chiudiEditor, nelPannello, premi,
 	compilaConfigurazione, selezionaRisposte, compilaProfilo, riepilogoProfilo,
 	prepara, apriFile, leggiDecorazioni, verificaSpiegazioneCompletata,
+	testiOllama, attendiTentativi, verificaArchivioConExplainCode,
 };
