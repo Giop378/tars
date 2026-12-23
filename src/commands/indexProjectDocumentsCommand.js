@@ -37,7 +37,7 @@ const cleanedDocs = splitDocs
     try {
         await addDocuments(cleanedDocs);
     } catch (error) {
-        vscode.window.showErrorMessage(error)
+        vscode.window.showErrorMessage(`Error during project indexing: ${error.message}`)
         console.log(error)
         return;
     }

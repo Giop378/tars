@@ -103,7 +103,10 @@ suite('Integrazione: indicizzazione e recupero documentale', () => {
 
 		assert.ok(documenti.calledOnce);
 		assert.strictEqual(notifiche.errore.callCount, 1);
-		assert.ok(String(notifiche.errore.firstCall.args[0]).includes('ECONNREFUSED'));
+		// VS Code mostra solo un testo: con un oggetto Error la notifica non comparirebbe.
+		const [messaggio] = notifiche.errore.firstCall.args;
+		assert.strictEqual(typeof messaggio, 'string');
+		assert.ok(messaggio.includes('ECONNREFUSED'));
 		assert.ok(!h.testiNotifiche(notifiche.info).includes('Project Completely Indexed'),
 			'dopo un errore non compare la conferma dell\'indicizzazione');
 		// Ollama torna raggiungibile: l'archivio è vuoto.
