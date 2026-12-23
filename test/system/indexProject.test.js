@@ -55,6 +55,7 @@ suite('Index Project', () => {
 		await esegui('Index Project');
 
 		await verificaSoloErrore();
+		assert.strictEqual(ollama.richieste.length, 1);
 		await verificaArchivioConExplainCode({ conDocumenti: false });
 	});
 

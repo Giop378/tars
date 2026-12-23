@@ -32,6 +32,16 @@ const P1 = {
 	tono: 'Friendly',
 };
 const P2 = { esperienza: 'Expert', tono: 'Professional' };
+// Voci del profilo nelle richieste a OpenAI.
+const VOCI_PROFILO = {
+	esperienza: 'experience',
+	ruolo: 'role',
+	motivo: 'purpose',
+	stile: 'explanation style',
+	linguaggio: 'languages',
+	obiettivo: 'goal',
+	tono: 'tone',
+};
 
 // Il driver cambia quando ExTester riavvia VS Code: si legge sempre dall'istanza corrente.
 const driver = () => VSBrowser.instance.driver;
@@ -401,11 +411,13 @@ async function verificaSpiegazioneCompletata({
 	assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), codici);
 	for (const richiesta of openai.richieste) {
 		assert.strictEqual(richiesta.corpo.model, modello);
-		for (const risposta of Object.values(profilo)) {
-			assert.ok(testoRichiesta(richiesta).includes(risposta), `Profilo senza "${risposta}" nella richiesta`);
+		for (const [campo, risposta] of Object.entries(profilo)) {
+			const voce = `- ${VOCI_PROFILO[campo]}: ${risposta}`;
+			assert.ok(testoRichiesta(richiesta).includes(voce), `Profilo senza "${voce}" nella richiesta`);
 		}
 	}
 	assert.deepStrictEqual(testiOllama(), recuperi);
+	assert.strictEqual(ollama.richieste.length, recuperi.length, 'Una richiesta di recupero per ogni unità');
 
 	assert.deepStrictEqual(await leggiDecorazioni(), decorazioni);
 }
