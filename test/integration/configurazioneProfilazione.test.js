@@ -64,8 +64,9 @@ suite('Integrazione: configurazione e profilazione', () => {
 		assert.deepStrictEqual(contesto.globalState.get('tarsConfiguration'),
 			{ llmName: 'gpt-4.1', llmType: 'openai', apiKey: 'sk-test-pannello' });
 		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['Configuration saved!']);
-		const righe = await h.catturaConsole(() => configureTarsCommand.showConfig(contesto));
-		assert.deepStrictEqual(righe.map((r) => r.testo), ['- LLM: gpt-4.1\n- Type: openai\n- OpenAI API: ******']);
+		notifiche.info.resetHistory();
+		configureTarsCommand.showConfig(contesto);
+		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['- LLM: gpt-4.1\n- Type: openai\n- OpenAI API: ******']);
 
 		await configureTarsCommand.flushConfiguration(contesto);
 		notifiche.info.resetHistory();

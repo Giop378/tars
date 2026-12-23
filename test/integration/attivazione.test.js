@@ -63,8 +63,9 @@ suite('Integrazione: attivazione dell\'estensione', () => {
 			type: 'modelConfig',
 			value: { answers: [{ question: 'LLM', answer: 'gpt-4o' }, { question: 'OpenAI API Key', answer: 'sk-test-comando' }] },
 		});
-		const righe = await h.catturaConsole(() => esegui('tars.show-tars-config'));
-		assert.ok(righe[0].testo.includes('- LLM: gpt-4o'));
+		notifiche.info.resetHistory();
+		esegui('tars.show-tars-config');
+		assert.ok(h.testiNotifiche(notifiche.info)[0].includes('- LLM: gpt-4o'));
 		await esegui('tars.flush-tars-config');
 		assert.strictEqual(contesto.globalState.get('tarsConfiguration'), undefined);
 

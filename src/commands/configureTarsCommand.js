@@ -197,7 +197,7 @@ function showConfig(context) {
         `- OpenAI API: ${config.apiKey ? "******" : "not set"}`
     ].join("\n");
 
-    console.log(configString);
+    vscode.window.showInformationMessage(configString);
 }
 
 module.exports = {
