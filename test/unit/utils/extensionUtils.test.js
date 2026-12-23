@@ -34,7 +34,7 @@ suite('utils/extensionUtils.js', () => {
 		sinon.restore();
 		// Stato condiviso del modulo: decorazioni e indici già decorati.
 		extensionState.decorations = [];
-		extensionState.decorationsVisible = true;
+		extensionState.visibleEditors = new WeakSet();
 		decoratedIndexes.length = 0;
 	});
 

@@ -14,22 +14,18 @@ function toggleDecorations(context) {
         return;
     }
 
-    // VS Code drops the decorations when the document is no longer shown, and creates a new editor on return
-    if (extensionState.editor && extensionState.editor !== editor) {
-        extensionState.editor = editor;
-        extensionState.decorationsVisible = false;
-    }
-
-    if (extensionState.decorationsVisible) {
+    // Visibility is tracked per editor: a document can be shown side by side in several editors, and when it
+    // is no longer shown VS Code drops its decorations and creates a new editor on return
+    if (extensionState.visibleEditors.has(editor)) {
         extensionState.decorations.forEach(({ type }) => {
             editor.setDecorations(type, []);
         });
-        extensionState.decorationsVisible = false;
+        extensionState.visibleEditors.delete(editor);
     } else {
         extensionState.decorations.forEach(({ type, range }) => {
             editor.setDecorations(type, [range]);
         });
-        extensionState.decorationsVisible = true;
+        extensionState.visibleEditors.add(editor);
     }
 }
 

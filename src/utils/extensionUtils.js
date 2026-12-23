@@ -223,8 +223,7 @@ function findLooseMatchIndex(documentText, matchText) {
 let extensionState = {
     decorations: [],
     documentUri: undefined, // document the decorations belong to
-    editor: undefined, // editor the decorations were last applied to
-    decorationsVisible: true
+    visibleEditors: new WeakSet() // editors that currently show the decorations
 };
 
 let decoratedIndexes = []
