@@ -89,6 +89,9 @@ suite('commands/indexProjectDocumentsCommand.js', () => {
 		await indexProjectCommand({});
 
 		assert.ok(errore.calledOnce);
-		assert.ok(String(errore.firstCall.args[0]).includes('Ollama non raggiungibile'));
+		// VS Code mostra solo un testo: con un oggetto Error la notifica non comparirebbe.
+		const [messaggio] = errore.firstCall.args;
+		assert.strictEqual(typeof messaggio, 'string');
+		assert.ok(messaggio.includes('Ollama non raggiungibile'));
 	});
 });

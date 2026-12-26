@@ -112,7 +112,7 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		// Una decorazione per unità, con la spiegazione e il bordo di colore alternato.
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
 		assert.strictEqual(extensionState.decorations.length, UNITA.length);
-		assert.strictEqual(extensionState.decorationsVisible, true);
+		assert.ok(extensionState.visibleEditors.has(vscode.window.activeTextEditor));
 		assert.strictEqual(notifiche.errore.callCount, 0);
 	});
 
@@ -330,11 +330,11 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 
 		toggleDecorations(contesto);
 		assert.deepStrictEqual(decorazioni.visibili(), []);
-		assert.strictEqual(extensionState.decorationsVisible, false);
+		assert.ok(!extensionState.visibleEditors.has(vscode.window.activeTextEditor));
 
 		toggleDecorations(contesto);
 		assert.deepStrictEqual(decorazioni.visibili(), mostrate);
-		assert.strictEqual(extensionState.decorationsVisible, true);
+		assert.ok(extensionState.visibleEditors.has(vscode.window.activeTextEditor));
 	});
 
 	test('IT-27 una nuova esecuzione sullo stesso documento sostituisce le decorazioni, che Toggle Decorations nasconde tutte', async () => {

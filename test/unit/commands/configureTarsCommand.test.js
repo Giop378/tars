@@ -9,7 +9,7 @@ const {
 	flushConfiguration,
 	showConfig,
 } = require('../../../src/commands/configureTarsCommand');
-const { creaContestoFinto, stubPannelli, catturaConsole } = require('../helpers');
+const { creaContestoFinto, stubPannelli } = require('../helpers');
 
 const messaggioSalvataggio = (risposte) => ({ type: 'modelConfig', value: { answers: risposte } });
 
@@ -83,20 +83,16 @@ suite('commands/configureTarsCommand.js', () => {
 		assert.ok(informazione.calledOnceWithExactly('No TARS configuration found'));
 	});
 
-	test('UT-59 showConfig scrive la configurazione in console con la chiave mascherata', async () => {
+	test('UT-59 showConfig mostra la configurazione in una notifica con la chiave mascherata', () => {
 		const completa = creaContestoFinto({ tarsConfiguration: { llmName: 'gpt-4o', llmType: 'openai', apiKey: 'sk-segreta' } });
 		const parziale = creaContestoFinto({ tarsConfiguration: { llmName: null, llmType: null, apiKey: null } });
 
-		const righe = await catturaConsole(() => {
-			showConfig(completa);
-			showConfig(parziale);
-		});
+		showConfig(completa);
+		showConfig(parziale);
 
-		assert.deepStrictEqual(righe.map((r) => r.testo), [
+		assert.deepStrictEqual(informazione.args.map(([testo]) => testo), [
 			'- LLM: gpt-4o\n- Type: openai\n- OpenAI API: ******',
 			'- LLM: not set\n- Type: not set\n- OpenAI API: not set',
 		]);
-		assert.ok(righe.every((r) => !r.testo.includes('sk-segreta')));
-		assert.strictEqual(informazione.callCount, 0);
 	});
 });

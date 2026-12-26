@@ -4,6 +4,8 @@ node_modules
 *.env
 *.DS_Store
 *.pdf
+# Documenti di prova dei test di sistema
+!test/system/cartelle-di-lavoro/**/*.pdf
 **/explanationCache.json
 explanationCache.json
 

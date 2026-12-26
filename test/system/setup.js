@@ -1,11 +1,13 @@
-// Hook di Mocha per i test di sistema: avvia i server stub prima di tutti i test,
-// ne ripristina lo stato prima di ogni test e li arresta alla fine.
+// Hook di Mocha per i test di sistema: prima di tutti i test avvia i server stub e copia le cartelle
+// di lavoro, prima di ogni test ripristina gli stub, alla fine li arresta ed elimina le copie.
 const { openai, ollama } = require('./stub/stubServizi');
+const { creaCartelleDiLavoro, eliminaCartelleDiLavoro } = require('./helpers');
 
 exports.mochaHooks = {
 	async beforeAll() {
 		await openai.avvia();
 		await ollama.avvia();
+		creaCartelleDiLavoro();
 	},
 	beforeEach() {
 		openai.ripristina();
@@ -14,5 +16,6 @@ exports.mochaHooks = {
 	async afterAll() {
 		await openai.arresta();
 		await ollama.arresta();
+		eliminaCartelleDiLavoro();
 	},
 };

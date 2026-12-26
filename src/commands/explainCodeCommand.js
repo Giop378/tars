@@ -31,6 +31,7 @@ async function explainCodeCommand(context) {
 	extensionState.decorations.forEach(({ type }) => type.dispose());
 	extensionState.decorations = []
 	extensionState.documentUri = document.uri.toString()
+	extensionState.visibleEditors = new WeakSet()
 	decoratedIndexes.length = 0
 	toggleDecorations(context)
 
@@ -142,7 +143,7 @@ async function explainCodeCommand(context) {
 				// count only the parts actually shown, so that the border colors alternate
 				if (decorations.length > 0) elementIndex += 1;
 				extensionState.decorations.push(...decorations);
-				extensionState.decorationsVisible = true;
+				extensionState.visibleEditors.add(editor);
 			}
 			else {
 				// Just for debug purpose
