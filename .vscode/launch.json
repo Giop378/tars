@@ -6,7 +6,18 @@
 	"version": "0.2.0",
 	"configurations": [
 		{
+			// Without the debugger: with it, VS Code can block the requests to the real services (https)
 			"name": "Run Extension",
+			"type": "extensionHost",
+			"request": "launch",
+			"noDebug": true,
+			"args": [
+				"--extensionDevelopmentPath=${workspaceFolder}"
+			]
+		},
+		{
+			// With the debugger, to use breakpoints
+			"name": "Debug Extension",
 			"type": "extensionHost",
 			"request": "launch",
 			"args": [

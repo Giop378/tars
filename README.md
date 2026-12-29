@@ -131,6 +131,9 @@ MIT © 2025 — Created by [Leopoldo Todisco](https://github.com/leotodisco)
 Il bundle `dist/extension.js` non è versionato: si genera con `npm run compile`, da eseguire prima
 di avviare l'estensione con F5 (`npm test` e `npm run test:system` compilano da soli).
 
+F5 usa la configurazione **Run Extension**, senza debugger. Per usare i breakpoint scegliere **Debug Extension**:
+con il debugger, però, VS Code può bloccare le richieste ai servizi reali (https).
+
 **Comandi**
 
 | Azione | Comando |
