@@ -12,7 +12,6 @@ const { runTomQuiz } = require("./tomCommand.js")
 const { configureTars } = require("./configureTarsCommand.js")
 const { toggleDecorations } = require("./toggleDecorationsCommand.js")
 const { retrieve } = require("../vectorDB/vectorRetriever")
-const path = require("path")
 
 /**
  * Analyzes the active code editor and generates contextual explanations for 

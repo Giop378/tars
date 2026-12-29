@@ -69,9 +69,6 @@
       }
     ]
   },
-  "overrides": {
-    "onnxruntime-node": "^1.22.0"
-  },
   "scripts": {
     "compile": "node esbuild.js",
     "watch": "npm-run-all -p watch:*",
@@ -91,25 +88,18 @@
     "@types/vscode": "^1.97.0",
     "@vscode/test-cli": "^0.0.16",
     "@vscode/test-electron": "^4.0.0",
-    "@xenova/transformers": "^2.17.2",
     "esbuild": "^0.25.12",
     "eslint": "^9.19.0",
     "sinon": "^22.1.0",
     "vscode-extension-tester": "8.32.0"
   },
   "dependencies": {
-    "@huggingface/inference": "^2.8.1",
-    "@huggingface/transformers": "^3.5.2",
     "@langchain/community": "^0.3.45",
     "@langchain/core": "^0.3.57",
     "@langchain/langgraph": "^0.2.51",
     "@langchain/ollama": "^0.2.0",
     "@langchain/openai": "^0.4.9",
-    "chromadb": "^2.4.6",
-    "dotenv": "^16.4.7",
-    "ioredis": "^5.6.1",
     "langchain": "^0.3.27",
-    "pdf-parse": "^1.1.1",
-    "tslab": "^1.0.22"
+    "pdf-parse": "^1.1.1"
   }
 }

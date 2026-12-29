@@ -167,13 +167,6 @@ function viewPanel() {
 }
 
 /**
- * Recupera config salvata
- */
-function getSavedConfig(context) {
-    return context.globalState.get("tarsConfiguration") || null;
-}
-
-/**
  * Flush config
  */
 async function flushConfiguration(context) {
@@ -204,6 +197,5 @@ function showConfig(context) {
 module.exports = {
     configureTars,
     flushConfiguration,
-    showConfig,
-    getSavedConfig
+    showConfig
 };
