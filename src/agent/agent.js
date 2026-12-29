@@ -1,4 +1,4 @@
-const { START, StateGraph } = require("@langchain/langgraph");
+const { START, END, StateGraph } = require("@langchain/langgraph");
 const { ChatPromptTemplate } = require("@langchain/core/prompts");
 const { LLMFactory } = require("./llmFactory");
 const { PLANNING_SYSTEM_PROMPT, doubleBraces, extractUsedConstructs } = require("./agentUtils.js")
@@ -6,6 +6,23 @@ const { agentState } = require("./agentState.js")
 const { logger } = require("../utils/logger")
 const vscode = require('vscode');
 const { z } = require('zod')
+
+// Longest part of an invalid answer sent back to the model when the request is repeated
+const MAX_REASON_LENGTH = 1000;
+
+/** True if the model answered, but the answer is missing or does not follow the schema. */
+function isInvalidAnswer(error) {
+    return error.lc_error_code === "OUTPUT_PARSING_FAILURE" || isAlreadyRepeated(error);
+}
+
+/**
+ * True for the invalid answers that the OpenAI client has already requested again on its own: JSON that is
+ * broken or does not follow the schema, answer cut off or blocked (the last two have no specific error name).
+ */
+function isAlreadyRepeated(error) {
+    return error.name === "ZodError" || error.name === "SyntaxError"
+        || String(error.message).startsWith("Could not parse response content");
+}
 
 async function planner(state) {
     const schema = z.object({
@@ -20,7 +37,16 @@ async function planner(state) {
     // from all the imports, extract only the ones actually used in the code we are analyzing
     const importedConstructsCode = extractUsedConstructs(state["inputCode"], state["importedConstructs"])
     logger.warn("agent", state["inputCode"])
-    let userInput = `
+    let userInput = "";
+    if (state["syntaxCheckMessage"]) {
+        // a previous answer was not valid: with temperature 0 the same request would get the same answer
+        userInput += `
+            ## Previous attempt: 
+            Your previous answer was not valid. Answer again, following the required structure. Error:
+            ${doubleBraces(state["syntaxCheckMessage"])}
+`;
+    }
+    userInput += `
             ## User mental state: 
             ${state["userProfile"]}
 
@@ -48,7 +74,7 @@ async function planner(state) {
         ],
     ]);
 
-    state["currentAttemptNumber"] = 0;
+    const currentAttemptNumber = (state["currentAttemptNumber"] ?? 0) + 1;
 
     let response;
 
@@ -57,14 +83,24 @@ async function planner(state) {
         const chain = prompt.pipe(llm);
         response = await chain.invoke();
     } catch (error) {
+        if (isInvalidAnswer(error)) {
+            logger.warn("agent", `Invalid answer - error: ${error}`);
+            return {
+                syntaxCheckMessage: String(error.message).slice(0, MAX_REASON_LENGTH),
+                // no attempts left if the client has already used its own
+                currentAttemptNumber: isAlreadyRepeated(error) ? state["maxAttempts"] : currentAttemptNumber
+            };
+        }
         vscode.window.showErrorMessage(`Error during Agent execution: ${error} `);
         throw new Error(error.message);
     }
 
-    let responseString = response
-    const list = response.results ?? [];
+    // without a function call in the answer, the model returns undefined
+    if (!Array.isArray(response?.results)) {
+        return { syntaxCheckMessage: "The answer does not contain the list of results.", currentAttemptNumber };
+    }
 
-    const jsonList = list.map(item => ({
+    const jsonList = response.results.map(item => ({
         text: (item.text ?? "").trimStart(),
         description: item.description ?? ""
     }));
@@ -74,18 +110,20 @@ async function planner(state) {
 
     console.log(newResponseString);
 
-    if (!responseString) {
-        return { inputCode: state["inputCode"] };
-    }
     return {
         inputCode: state["inputCode"],
         outputString: newResponseString,
-        currentAttemptNumber: state["currentAttemptNumber"]
+        currentAttemptNumber
     };
 }
 
 // voglio vedere se ciò che LLM ha generato è un JSON
 async function syntaxCheckNode(state) {
+    if (!state["outputString"]) {
+        // no valid answer: the planner has already written the reason
+        return { syntaxCheckMessage: state["syntaxCheckMessage"] };
+    }
+
     let parsed;
 
     try {
@@ -116,10 +154,17 @@ async function syntaxCheckNode(state) {
     };
 }
 
+/** After the syntax check: ends with a valid answer or when there are no attempts left, otherwise asks again. */
+function nextStep(state) {
+    const isValid = state["syntaxCheckMessage"] === "OK";
+    return isValid || state["currentAttemptNumber"] >= state["maxAttempts"] ? END : "plannerNode";
+}
+
 const agent = new StateGraph(agentState)
     .addNode("plannerNode", planner)
     .addNode("syntaxCheck", syntaxCheckNode)
     .addEdge(START, "plannerNode")
-    .addEdge("plannerNode", "syntaxCheck");
+    .addEdge("plannerNode", "syntaxCheck")
+    .addConditionalEdges("syntaxCheck", nextStep, ["plannerNode", END]);
 
 module.exports = { agent };

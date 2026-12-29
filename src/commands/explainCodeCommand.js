@@ -18,11 +18,11 @@ const { retrieve } = require("../vectorDB/vectorRetriever")
  * relevant code constructs using a language model agent, while adapting 
  * the explanations based on the user's mental state (Theory of Mind).
  * @param {vscode.ExtensionContext} context - The VSCode extension context used to access global state and user profile.
- * @returns {Promise<void>} A promise that resolves when all constructs have been processed and decorated.
+ * @returns {Promise<boolean>} True when all constructs have been processed, false if the command stopped earlier.
  */
 async function explainCodeCommand(context) {
 	const editor = vscode.window.activeTextEditor;
-	if (!editor) return;
+	if (!editor) return false;
 	const document = editor.document;
 	const agentInstance = agent.compile();
 	// clean up the editor and the extensionState
@@ -114,7 +114,17 @@ async function explainCodeCommand(context) {
 					documentationContext: contentString
 				});
 			} catch (error) {
+				// Service error, already notified by the agent: it would occur again for the next constructs
 				console.error("Error during agent invocation:", error);
+				return false;
+			}
+			if (!agentResponse["outputStructure"]) {
+				// No valid answer after all the attempts: only this construct is skipped, and it is not cached
+				const { start, end } = construct.range;
+				vscode.window.showErrorMessage(
+					`Error during Agent execution: the model did not return a valid answer for lines ${start.line + 1}-${end.line + 1}`
+				);
+				continue;
 			}
 			outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
 			storeExplanation(construct.sourceCode, userMindString, llmConfig, outputList);
@@ -162,6 +172,7 @@ async function explainCodeCommand(context) {
 			}
 		}
 	}
+	return true;
 }
 
 module.exports = { explainCodeCommand };
