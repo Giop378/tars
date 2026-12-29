@@ -12,7 +12,7 @@ const { openai, compatibile, ollama, codiceDaSpiegare, PORTA_COMPATIBILE } = req
 const ATTESA = 15000;
 
 // Stati di riferimento.
-const C1 = { modello: 'GPT-4o', chiave: 'sk-test-tars' };
+const C1 = { modello: 'gpt-4o', chiave: 'sk-test-tars' };
 const C2 = {
 	servizio: 'Other',
 	indirizzo: `http://localhost:${PORTA_COMPATIBILE}/v1`,
@@ -221,25 +221,29 @@ const scegliServizio = async (pannello, servizio) =>
 	(await pannello.findWebElement(By.xpath(`//select[@id="service"]/option[.="${servizio}"]`))).click();
 
 /**
- * Compila il pannello di Configure Tars, già aperto, e preme Save configuration. Senza `servizio` resta
- * OpenAI e il modello si sceglie dall'elenco; con un servizio compatibile si scrivono l'indirizzo (se
- * dato, al posto di quello già compilato) e il modello.
+ * Compila i campi dati nel pannello di Configure Tars. Senza `servizio` resta quello selezionato;
+ * l'indirizzo sostituisce quello già compilato.
  */
-const compilaConfigurazione = ({ servizio, indirizzo, modello, chiave }) => nelPannello(async (pannello) => {
+async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave }) {
 	if (servizio) {
 		await scegliServizio(pannello, servizio);
-		if (indirizzo !== undefined) {
-			const campo = await pannello.findWebElement(By.id('baseUrl'));
-			await campo.clear();
-			await campo.sendKeys(indirizzo);
-		}
+	}
+	if (indirizzo !== undefined) {
+		const campo = await pannello.findWebElement(By.id('baseUrl'));
+		await campo.clear();
+		await campo.sendKeys(indirizzo);
+	}
+	if (modello) {
 		await (await pannello.findWebElement(By.id('modelName'))).sendKeys(modello);
-	} else if (modello) {
-		await (await pannello.findWebElement(By.xpath(`//select[@id="llmName"]/option[.="${modello}"]`))).click();
 	}
 	if (chiave) {
 		await (await pannello.findWebElement(By.id('apiKey'))).sendKeys(chiave);
 	}
+}
+
+/** Compila il pannello di Configure Tars, già aperto, e preme Save configuration. */
+const compilaConfigurazione = (dati) => nelPannello(async (pannello) => {
+	await compilaCampi(pannello, dati);
 	await premi(pannello, 'Save configuration');
 });
 
@@ -501,7 +505,7 @@ module.exports = {
 	creaCartelleDiLavoro, eliminaCartelleDiLavoro, contenuto,
 	esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche,
 	titoliEditor, chiudiEditor, nelPannello, premi,
-	scegliServizio, compilaConfigurazione, selezionaRisposte, compilaProfilo, riepilogoProfilo,
+	premi, scegliServizio, compilaCampi, compilaConfigurazione, selezionaRisposte, compilaProfilo, riepilogoProfilo,
 	prepara, apriFile, seleziona, leggiDecorazioni, leggiColoriBordi, decorazioniAttese,
 	testoRichiesta, codiceImportato, testiOllama, verificaSpiegazioneCompletata, spiegaEsempio,
 	attendiTentativi, verificaContestoDocumentale, verificaArchivioConExplainCode,

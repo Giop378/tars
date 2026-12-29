@@ -80,8 +80,8 @@ function creaContestoFinto(iniziale = {}, segretiIniziali = {}) {
 
 /**
  * Sostituisce la creazione dei pannelli Webview: ogni pannello finto conserva gli argomenti di
- * creazione, l'HTML impostato e la funzione che riceve i messaggi (ricevi), così il test può
- * simulare il pulsante di salvataggio inviando lo stesso messaggio del pannello reale.
+ * creazione, l'HTML impostato, la funzione che riceve i messaggi (ricevi), così il test può simulare
+ * i pulsanti inviando gli stessi messaggi del pannello reale, e i messaggi inviati al pannello (inviati).
  * @param {import('sinon')} sinon
  * @param {typeof import('vscode')} vscode
  * @returns {Array<object>} pannelli creati
@@ -92,11 +92,16 @@ function stubPannelli(sinon, vscode) {
 		const pannello = {
 			argomenti,
 			ricevi: undefined,
+			inviati: [],
 			webview: {
 				html: '',
 				onDidReceiveMessage(funzione) {
 					pannello.ricevi = funzione;
 					return { dispose() {} };
+				},
+				async postMessage(messaggio) {
+					pannello.inviati.push(messaggio);
+					return true;
 				},
 			},
 			dispose() {},

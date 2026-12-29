@@ -1,6 +1,7 @@
-// Test di unità di src/agent/llmFactory.js (UT-71 – UT-72, UT-84).
+// Test di unità di src/agent/llmFactory.js (UT-71 – UT-72, UT-84, UT-103).
 // Il client di OpenAI è creato davvero, ma senza inviare richieste: lo stub di withStructuredOutput
 // restituisce il client stesso, così il test ne legge i parametri.
+// La richiesta dell'elenco dei modelli è sostituita da uno stub di fetch.
 const assert = require('assert');
 const sinon = require('sinon');
 const { ChatOpenAI } = require('@langchain/openai');
@@ -51,5 +52,18 @@ suite('agent/llmFactory.js', () => {
 		assert.strictEqual(modello.apiKey, 'sk-test-compatibile');
 		assert.ok(conFormato.calledOnce);
 		assert.strictEqual(conFormato.firstCall.args[0], SCHEMA);
+	});
+
+	test('UT-103 (CR-03) chiede l\'elenco dei modelli al fornitore indicato e segnala un fornitore non disponibile', async () => {
+		const richiesta = sinon.stub(globalThis, 'fetch').callsFake(async () => Response.json({ data: [{ id: 'modello-prova' }] }));
+
+		const modelli = await LLMFactory.listModels({
+			llmType: 'openai-compatible', baseUrl: 'https://servizio.example/v1', apiKey: 'sk-test-compatibile',
+		});
+
+		assert.deepStrictEqual(modelli, ['modello-prova']);
+		assert.strictEqual(richiesta.firstCall.args[0], 'https://servizio.example/v1/models');
+		await assert.rejects(LLMFactory.listModels({ llmType: 'fornitore-assente', apiKey: 'sk-test' }), /fornitore-assente/);
+		assert.ok(richiesta.calledOnce);
 	});
 });

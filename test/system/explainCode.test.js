@@ -307,7 +307,7 @@ suite('Explain Code', () => {
 	});
 
 	test('TC_60 (CR-01) non riusa le spiegazioni salvate in una sessione precedente con un altro modello', async () => {
-		await preparaBase({ configurazione: { ...C1, modello: 'GPT-4.1 Mini' } });
+		await preparaBase({ configurazione: { ...C1, modello: 'gpt-4.1-mini' } });
 		openai.gestore = RISPOSTE_OPENAI['R-OA2'];
 		await esegui('Explain Code');
 		await verificaSpiegazioneCompletata({
@@ -319,7 +319,7 @@ suite('Explain Code', () => {
 				{ riga: '  return a * b;', spiegazione: 'Spiegazione di prova 2.2' },
 			],
 		});
-		await preparaBase({ conservaCache: true }); // ricarica la finestra e configura C1 (GPT-4o)
+		await preparaBase({ conservaCache: true }); // ricarica la finestra e configura C1 (gpt-4o)
 
 		await esegui('Explain Code');
 

@@ -1,8 +1,9 @@
-// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12, IT-44 – IT-45).
+// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12, IT-44 – IT-45, IT-48 – IT-49).
 // Moduli reali: configureTarsCommand.js e tomCommand.js, con lo stato globale dell'estensione,
 // fino all'uso di configurazione e profilo in explainCodeCommand.js e nell'agente. Sostituiti: la
 // creazione dei pannelli Webview (il test invia i messaggi che il pannello reale invia al
-// salvataggio), il modello OpenAI, gli embedding di Ollama e le notifiche.
+// salvataggio o alla richiesta dell'elenco dei modelli), il modello OpenAI, la richiesta dell'elenco al
+// servizio, gli embedding di Ollama e le notifiche.
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -211,5 +212,30 @@ suite('Integrazione: configurazione e profilazione', () => {
 		assert.ok(chiamate.every((c) => c.modello.apiKey === apiKey));
 		assert.deepStrictEqual(contesto.globalState.get('tarsConfiguration'), { llmName, llmType });
 		assert.strictEqual(await contesto.secrets.get('tarsApiKey'), apiKey);
+	});
+
+	/** Chiede l'elenco dei modelli dal pannello; il servizio risponde con `modelli`. */
+	async function chiediElenco(valore, modelli) {
+		const richiesta = sinon.stub(globalThis, 'fetch').callsFake(async () => Response.json({ data: modelli }));
+		configureTarsCommand.configureTars(contesto);
+		await pannelli[0].ricevi({ type: 'listModels', value: { requestId: 1, ...valore } });
+		assert.ok(richiesta.calledOnce);
+		const [indirizzo, { headers }] = richiesta.firstCall.args;
+		return { indirizzo, autorizzazione: headers.Authorization };
+	}
+
+	test('IT-48 (CR-03) l\'elenco dei modelli chiesto dal pannello con OpenAI arriva da OpenAI, con la chiave inserita', async () => {
+		const richiesta = await chiediElenco({ baseUrl: null, apiKey: 'sk-test-pannello' }, [{ id: 'gpt-6-luna' }, { id: 'gpt-4o' }]);
+
+		assert.deepStrictEqual(richiesta, { indirizzo: 'https://api.openai.com/v1/models', autorizzazione: 'Bearer sk-test-pannello' });
+		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 1, models: ['gpt-4o', 'gpt-6-luna'] }]);
+	});
+
+	test('IT-49 (CR-03) l\'elenco dei modelli chiesto con un servizio compatibile arriva dal suo indirizzo, senza i modelli non adatti', async () => {
+		const richiesta = await chiediElenco({ baseUrl: 'https://servizio.example/v1', apiKey: 'sk-test-compatibile' },
+			[{ id: 'modello-prova' }, { id: 'modello-audio', capabilities: { function_calling: false } }]);
+
+		assert.deepStrictEqual(richiesta, { indirizzo: 'https://servizio.example/v1/models', autorizzazione: 'Bearer sk-test-compatibile' });
+		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 1, models: ['modello-prova'] }]);
 	});
 });

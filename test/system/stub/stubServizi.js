@@ -1,6 +1,7 @@
 // Server stub dei servizi esterni usati da TARS nei test di sistema.
-// - OpenAI: POST /v1/chat/completions, raggiunto dall'estensione tramite OPENAI_BASE_URL.
-// - Servizio compatibile con l'API di OpenAI (CR-03): stesse richieste e risposte, su un'altra porta.
+// - OpenAI: POST /v1/chat/completions e GET /v1/models (elenco dei modelli, CR-03), raggiunto
+//   dall'estensione tramite OPENAI_BASE_URL.
+// - Servizio compatibile con l'API di OpenAI (CR-03): stesse richieste, su un'altra porta; cambia l'elenco.
 // - Ollama: POST /api/embed su localhost:11434 (indirizzo fisso nel codice), usato solo per gli embedding.
 const { ServerStub } = require('./serverStub');
 
@@ -96,14 +97,24 @@ const RISPOSTE_OLLAMA = {
 
 const nonTrovato = { status: 404, body: { error: 'percorso non gestito dallo stub' } };
 
-const rispostaPredefinita = (r) =>
-	r.percorso === '/v1/chat/completions'
-		? RISPOSTE_OPENAI['R-OA1'](r)
-		: nonTrovato;
+// Elenchi dei modelli della Post-Modification Test Specification (sezione 3.2).
+const MODELLI_OPENAI = [{ id: 'gpt-6-luna' }, { id: 'gpt-4o' }];
+const MODELLI_COMPATIBILE = [
+	{ id: 'modello-prova' },
+	{ id: 'modello-audio', capabilities: { function_calling: false } },
+];
 
-const openai = new ServerStub('OpenAI', PORTA_OPENAI, rispostaPredefinita);
+const rispostaPredefinita = (modelli) => (r) => {
+	switch (r.percorso) {
+		case '/v1/chat/completions': return RISPOSTE_OPENAI['R-OA1'](r);
+		case '/v1/models': return { status: 200, body: { object: 'list', data: modelli } };
+		default: return nonTrovato;
+	}
+};
 
-const compatibile = new ServerStub('servizio compatibile', PORTA_COMPATIBILE, rispostaPredefinita);
+const openai = new ServerStub('OpenAI', PORTA_OPENAI, rispostaPredefinita(MODELLI_OPENAI));
+
+const compatibile = new ServerStub('servizio compatibile', PORTA_COMPATIBILE, rispostaPredefinita(MODELLI_COMPATIBILE));
 
 const ollama = new ServerStub('Ollama', PORTA_OLLAMA, (r) =>
 	r.percorso === '/api/embed'

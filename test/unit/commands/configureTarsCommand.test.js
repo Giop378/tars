@@ -1,6 +1,7 @@
-// Test di unità di src/commands/configureTarsCommand.js (UT-54 – UT-59, UT-89 – UT-95).
+// Test di unità di src/commands/configureTarsCommand.js (UT-54 – UT-59, UT-89 – UT-95, UT-104 – UT-105).
 // Il pannello Webview è sostituito da un pannello finto: il salvataggio si simula inviando lo
-// stesso messaggio che invia il pulsante "Save configuration" del pannello reale.
+// stesso messaggio che invia il pulsante "Save configuration" del pannello reale. Lo stesso vale per
+// "Load models"; la richiesta dell'elenco al servizio è sostituita da uno stub.
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -10,6 +11,7 @@ const {
 	flushConfiguration,
 	showConfig,
 } = require('../../../src/commands/configureTarsCommand');
+const { LLMFactory } = require('../../../src/agent/llmFactory');
 const { creaContestoFinto, stubPannelli } = require('../helpers');
 
 // Nome della chiave API nell'archivio protetto.
@@ -27,7 +29,7 @@ suite('commands/configureTarsCommand.js', () => {
 
 	teardown(() => sinon.restore());
 
-	test('UT-54 configureTars apre il pannello di configurazione con i cinque modelli OpenAI', () => {
+	test('UT-54 configureTars apre il pannello di configurazione con il campo del modello e il pulsante dell\'elenco', () => {
 		const pannelli = stubPannelli(sinon, vscode);
 
 		configureTars(creaContestoFinto());
@@ -36,10 +38,9 @@ suite('commands/configureTarsCommand.js', () => {
 		const [tipo, titolo, colonna, opzioni] = pannelli[0].argomenti;
 		assert.deepStrictEqual([tipo, titolo, colonna, opzioni], ['configuration', 'TARS Configuration', vscode.ViewColumn.One, { enableScripts: true }]);
 		const html = pannelli[0].webview.html;
-		for (const modello of ['gpt-4o', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4-turbo', 'gpt-3.5-turbo']) {
-			assert.ok(html.includes(`<option value="${modello}">`), `manca ${modello}`);
+		for (const elemento of ['id="modelName"', '>Load models</button>', 'id="apiKey"']) {
+			assert.ok(html.includes(elemento), `manca ${elemento}`);
 		}
-		assert.ok(html.includes('id="apiKey"'));
 	});
 
 	test('UT-55 al salvataggio memorizza modello e tipo, mette la chiave nell\'archivio protetto e conferma all\'utente', async () => {
@@ -179,5 +180,40 @@ suite('commands/configureTarsCommand.js', () => {
 
 	test('UT-95 (CR-03) senza configurazione getConfiguration restituisce undefined', async () => {
 		assert.strictEqual(await getConfiguration(creaContestoFinto()), undefined);
+	});
+
+	test('UT-104 (CR-03) alla richiesta dell\'elenco il pannello riceve i modelli del servizio indicato e nulla è salvato', async () => {
+		const elenco = sinon.stub(LLMFactory, 'listModels').resolves(['modello-a', 'modello-b']);
+		const pannelli = stubPannelli(sinon, vscode);
+		const contesto = creaContestoFinto();
+		configureTars(contesto);
+
+		await pannelli[0].ricevi({ type: 'listModels', value: { requestId: 1, baseUrl: null, apiKey: 'sk-test' } });
+		await pannelli[0].ricevi({ type: 'listModels', value: { requestId: 2, baseUrl: COMPATIBILE.baseUrl, apiKey: 'sk-test-compatibile' } });
+
+		assert.deepStrictEqual(elenco.args, [
+			[{ llmType: 'openai', apiKey: 'sk-test' }],
+			[{ llmType: 'openai-compatible', baseUrl: COMPATIBILE.baseUrl, apiKey: 'sk-test-compatibile' }],
+		]);
+		assert.deepStrictEqual(pannelli[0].inviati, [
+			{ type: 'models', requestId: 1, models: ['modello-a', 'modello-b'] },
+			{ type: 'models', requestId: 2, models: ['modello-a', 'modello-b'] },
+		]);
+		assert.deepStrictEqual(contesto.globalState.keys(), []);
+		assert.strictEqual(await contesto.secrets.get(SEGRETO), undefined);
+		assert.ok(informazione.notCalled);
+	});
+
+	test('UT-105 (CR-03) se l\'elenco non è disponibile il pannello riceve il motivo e nulla è salvato', async () => {
+		sinon.stub(LLMFactory, 'listModels').rejects(new Error('the service did not answer'));
+		const pannelli = stubPannelli(sinon, vscode);
+		const contesto = creaContestoFinto();
+		configureTars(contesto);
+
+		await pannelli[0].ricevi({ type: 'listModels', value: { requestId: 1, baseUrl: null, apiKey: 'sk-test' } });
+
+		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 1, error: 'the service did not answer' }]);
+		assert.deepStrictEqual(contesto.globalState.keys(), []);
+		assert.strictEqual(await contesto.secrets.get(SEGRETO), undefined);
 	});
 });
