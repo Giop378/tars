@@ -24,16 +24,8 @@ function isAlreadyRepeated(error) {
         || String(error.message).startsWith("Could not parse response content");
 }
 
-async function planner(state) {
-    const schema = z.object({
-        results: z.array(
-            z.object({
-                text: z.string().describe("Code snippet exactly as has been sent from the user (no change in indentation or spaces)"),
-                description: z.string().describe("A natural language description of what the code does written in a way that follows the user preferences.  Write the string \"No exp\" as description if the code is trivial and explanations are useless (e.g. simple assign statement, simple declarations, basic return statements)")
-            })
-        ).describe("A list of code snippets with their descriptions")
-    }).describe("An object containing a list of results");
-
+/** Builds the request for the model from the code to explain, the user profile and the context. */
+function createPrompt(state) {
     // from all the imports, extract only the ones actually used in the code we are analyzing
     const importedConstructsCode = extractUsedConstructs(state["inputCode"], state["importedConstructs"])
     logger.warn("agent", state["inputCode"])
@@ -63,7 +55,7 @@ async function planner(state) {
             ${doubleBraces(state["documentationContext"])}`;
     }
 
-    const prompt = ChatPromptTemplate.fromMessages([
+    return ChatPromptTemplate.fromMessages([
         [
             "system",
             PLANNING_SYSTEM_PROMPT
@@ -73,8 +65,33 @@ async function planner(state) {
             userInput
         ],
     ]);
+}
+
+/** Shows the error to the user and stops the agent. */
+function stopWithError(error) {
+    vscode.window.showErrorMessage(`Error during Agent execution: ${error} `);
+    throw new Error(error.message);
+}
+
+async function planner(state) {
+    const schema = z.object({
+        results: z.array(
+            z.object({
+                text: z.string().describe("Code snippet exactly as has been sent from the user (no change in indentation or spaces)"),
+                description: z.string().describe("A natural language description of what the code does written in a way that follows the user preferences.  Write the string \"No exp\" as description if the code is trivial and explanations are useless (e.g. simple assign statement, simple declarations, basic return statements)")
+            })
+        ).describe("A list of code snippets with their descriptions")
+    }).describe("An object containing a list of results");
 
     const currentAttemptNumber = (state["currentAttemptNumber"] ?? 0) + 1;
+
+    let prompt;
+    try {
+        prompt = createPrompt(state);
+    } catch (error) {
+        // kept apart from the errors below: here a SyntaxError is not an invalid answer of the model
+        stopWithError(error);
+    }
 
     let response;
 
@@ -91,8 +108,7 @@ async function planner(state) {
                 currentAttemptNumber: isAlreadyRepeated(error) ? state["maxAttempts"] : currentAttemptNumber
             };
         }
-        vscode.window.showErrorMessage(`Error during Agent execution: ${error} `);
-        throw new Error(error.message);
+        stopWithError(error);
     }
 
     // without a function call in the answer, the model returns undefined; an empty list explains nothing

@@ -1,4 +1,4 @@
-// Test di unità di src/agent/agent.js (UT-43 – UT-48, UT-75, UT-85 – UT-88, UT-106).
+// Test di unità di src/agent/agent.js (UT-43 – UT-48, UT-75, UT-85 – UT-88, UT-106 – UT-107).
 // agent.js esporta solo il grafo: i nodi si verificano eseguendo il grafo compilato. Il modello
 // linguistico è sostituito da uno stub sul prototipo di ChatOpenAI, preso dallo stesso modulo
 // ("@langchain/openai") che importa openaiProvider.js; nessuna chiamata reale a OpenAI.
@@ -220,5 +220,17 @@ suite('agent/agent.js', () => {
 		assert.strictEqual(chiamate.length, 3);
 		assert.strictEqual(stato.outputStructure, undefined);
 		assert.strictEqual(notificaErrore.callCount, 0);
+	});
+
+	test('UT-107 (CR-03) un errore nella preparazione della richiesta è notificato e propagato senza inviarla', async () => {
+		const chiamate = stubModello(RISPOSTA_VALIDA);
+		const importedConstructs = {
+			get somma() { throw new Error('simbolo non leggibile'); },
+		};
+
+		await assert.rejects(grafo.invoke(statoIniziale({ importedConstructs })), /simbolo non leggibile/);
+		assert.strictEqual(chiamate.length, 0, 'nessuna richiesta al modello');
+		assert.ok(notificaErrore.calledOnce);
+		assert.ok(notificaErrore.firstCall.args[0].startsWith('Error during Agent execution:'));
 	});
 });
