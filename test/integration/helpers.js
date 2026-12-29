@@ -8,8 +8,8 @@ const path = require('path');
 const sinon = require('sinon');
 const vscode = require('vscode');
 const { RunnableLambda } = require('@langchain/core/runnables');
-// Stesso specificatore usato da agent.js, perché lo stub agisca sulla stessa classe.
-const { ChatOpenAI } = require('@langchain/OpenAI');
+// Stesso specificatore usato da openaiProvider.js, perché lo stub agisca sulla stessa classe.
+const { ChatOpenAI } = require('@langchain/openai');
 const { OllamaEmbeddings } = require('@langchain/ollama');
 const { RADICE, creaContestoFinto, stubPannelli, catturaConsole } = require('../unit/helpers');
 

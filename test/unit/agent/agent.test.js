@@ -1,11 +1,11 @@
-// Test di unità di src/agent/agent.js (UT-43 – UT-48).
+// Test di unità di src/agent/agent.js (UT-43 – UT-48, UT-75).
 // agent.js esporta solo il grafo: i nodi si verificano eseguendo il grafo compilato. Il modello
 // linguistico è sostituito da uno stub sul prototipo di ChatOpenAI, preso dallo stesso modulo
-// ("@langchain/OpenAI") che importa agent.js; nessuna chiamata reale a OpenAI.
+// ("@langchain/openai") che importa openaiProvider.js; nessuna chiamata reale a OpenAI.
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
-const { ChatOpenAI } = require('@langchain/OpenAI');
+const { ChatOpenAI } = require('@langchain/openai');
 const { RunnableLambda } = require('@langchain/core/runnables');
 const { OutputParserException } = require('@langchain/core/output_parsers');
 const { agent } = require('../../../src/agent/agent');
@@ -33,9 +33,7 @@ function stubModello(risposta) {
 
 /** Stato iniziale come lo costruisce explainCodeCommand. */
 const statoIniziale = (modifiche = {}) => ({
-	modelName: 'gpt-4.1-mini',
-	llmAPI: 'sk-test',
-	llmType: 'OpenAIModel',
+	llmConfig: { llmName: 'gpt-4.1-mini', llmType: 'openai', apiKey: 'sk-test' },
 	maxAttempts: 3,
 	inputCode: 'function f(a) {\n  return somma(a, 1);\n}',
 	userProfile: 'User profile:\n- experience: Beginner',
@@ -139,5 +137,16 @@ suite('agent/agent.js', () => {
 		assert.ok(notificaErrore.calledOnce);
 		assert.ok(notificaErrore.firstCall.args[0].startsWith('Error during Agent execution:'));
 		assert.ok(notificaErrore.firstCall.args[0].includes('Failed to parse'));
+	});
+
+	test('UT-75 (CR-01) con un fornitore non disponibile mostra una notifica che lo nomina e propaga l\'errore', async () => {
+		const chiamate = stubModello(RISPOSTA_VALIDA);
+		const llmConfig = { llmName: 'modello-x', llmType: 'fornitore-assente', apiKey: 'sk-test' };
+
+		await assert.rejects(grafo.invoke(statoIniziale({ llmConfig })), /fornitore-assente/);
+		assert.strictEqual(chiamate.length, 0, 'nessuna richiesta al modello');
+		assert.ok(notificaErrore.calledOnce);
+		assert.ok(notificaErrore.firstCall.args[0].startsWith('Error during Agent execution:'));
+		assert.ok(notificaErrore.firstCall.args[0].includes('fornitore-assente'));
 	});
 });

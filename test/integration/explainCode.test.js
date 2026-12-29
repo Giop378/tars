@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-38).
+// IT-34, IT-36 – IT-39).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -438,5 +438,29 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
 		const nonTrovate = h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found'));
 		assert.strictEqual(nonTrovate.length, UNITA.length);
+	});
+
+	test('IT-39 (CR-01) con un altro modello le spiegazioni in cache non sono riusate; tornando al modello precedente sì', async () => {
+		const chiamate = h.stubModello((codice, n) => ({
+			results: [{ text: codice.split('\n')[0], description: n < UNITA.length ? 'Primo modello' : 'Secondo modello' }],
+		}));
+		const decorazioni = await apriSpiegato();
+		await explainCodeCommand(contesto);
+		await contesto.globalState.update('tarsConfiguration', { ...h.CONFIGURAZIONE, llmName: 'gpt-4o' });
+
+		await explainCodeCommand(contesto);
+
+		// Nuove richieste per tutte le unità, inviate al modello appena configurato.
+		assert.deepStrictEqual(chiamate.slice(UNITA.length).map((c) => c.codice), UNITA.map((u) => u.codice));
+		assert.ok(chiamate.slice(UNITA.length).every((c) => c.modello.model === 'gpt-4o'));
+		assert.strictEqual(decorazioni.visibili().length, UNITA.length);
+		assert.ok(decorazioni.visibili().every((d) => d.testo === 'Secondo modello'));
+
+		await contesto.globalState.update('tarsConfiguration', h.CONFIGURAZIONE);
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, 2 * UNITA.length, 'nessuna nuova richiesta con il modello precedente');
+		assert.strictEqual(decorazioni.visibili().length, UNITA.length);
+		assert.ok(decorazioni.visibili().every((d) => d.testo === 'Primo modello'));
 	});
 });
