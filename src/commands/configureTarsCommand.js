@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { LLMType } = require("../agent/agentState.js")
 
 /**
  * Tars configuration command
@@ -22,7 +23,7 @@ function configureTars(context) {
                 // ✅ convert array → stable object schema
                 const config = {
                     llmName: answers.find(x => x.question === "LLM")?.answer || null,
-                    llmType: "openai",
+                    llmType: LLMType.OPENAI,
                     apiKey: answers.find(x => x.question === "OpenAI API Key")?.answer || null
                 };
 

@@ -1,4 +1,3 @@
-const { LLMType } = require("../agent/agentState.js")
 const vscode = require('vscode');
 const { agent } = require("../agent/agent");
 const { findConstructs, extractImportedConstructs } = require("../utils/constructsRetriever")
@@ -41,10 +40,10 @@ async function explainCodeCommand(context) {
 		await configureTars(context);
 		config = context.globalState.get('tarsConfiguration');
 	}
-	
-	const llmName = config.llmName;
-	const llmType = config.llmType;
-	const llmAPI = config.apiKey;
+
+	// configureTars does not wait for the user to save: without a configuration the command stops here
+	const { llmName, llmType, apiKey } = config;
+	const llmConfig = { llmName, llmType, apiKey };
 
 	// Retrieve user profile (Theory Of Mind stuff)
 	let userMind = context.globalState.get('userMind');
@@ -108,12 +107,10 @@ async function explainCodeCommand(context) {
 			let agentResponse;
 			try {
 				agentResponse = await agentInstance.invoke({
-					modelName: llmName,
+					llmConfig: llmConfig,
 					inputCode: construct.sourceCode,
-					llmType: llmType === "api" ? LLMType.OPENAI : LLMType.OLLAMA,
 					maxAttempts: 3,
 					userProfile: userMindString,
-					llmAPI: llmAPI,
 					importedConstructs: importedConstructs,
 					documentationContext: contentString
 				});

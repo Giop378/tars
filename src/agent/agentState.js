@@ -9,19 +9,14 @@ const agentState = Annotation.Root({
     outputString: Annotation(),
     outputStructure: Annotation(),
     syntaxCheckMessage: Annotation(),
-    critique: Annotation(),
-    modelName: Annotation(),
-    llmType: Annotation(),
+    llmConfig: Annotation(),
     maxAttempts: Annotation(),
-    currentAttemptNumber: Annotation(),
-    llmAPI: Annotation()
+    currentAttemptNumber: Annotation()
 });
 
+// Model providers: the same values are saved in the TARS configuration.
 class LLMType {
-    static OPENAI = "OpenAIModel";
-    static HUGGINGFACE = "HuggingFaceModel";
-    static OLLAMA = "OllamaModel";
-    static DEEPSEEK = "DeepSeek";
+    static OPENAI = "openai";
 }
 
 
