@@ -56,8 +56,9 @@ Open the **Command Palette** (`F1`, `Ctrl+Shift+P`, or `Cmd+Shift+P`) and run th
 You will be prompted to provide the following information:
 
 1. **Service**: Choose **OpenAI** or a service compatible with its API (Google Gemini, Groq, Mistral, OpenRouter, or *Other*).
-2. **Model configuration**: With OpenAI, choose the model in the dropdown menu. With the other services, check the **service address** (already filled in for the listed ones) and type the **model name**.
+2. **Service address**: Only for the services other than OpenAI. It is already filled in for the listed ones.
 3. **API Key**: Provide the **API key** of the chosen service. It is stored in the protected storage of VS Code.
+4. **Model**: Press **Load models** to choose among the models currently offered by the service, or type the **model name**. The list may include models that are not suitable for TARS (e.g. audio models).
 
 > 💡 You can rerun `Configure Tars` at any time to change these settings.
 
