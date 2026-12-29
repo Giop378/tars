@@ -9,7 +9,7 @@ const {
 	decoratedIndexes
 } = require('../utils/extensionUtils');
 const { runTomQuiz } = require("./tomCommand.js")
-const { configureTars } = require("./configureTarsCommand.js")
+const { configureTars, getConfiguration } = require("./configureTarsCommand.js")
 const { toggleDecorations } = require("./toggleDecorationsCommand.js")
 const { retrieve } = require("../vectorDB/vectorRetriever")
 
@@ -34,15 +34,15 @@ async function explainCodeCommand(context) {
 	toggleDecorations(context)
 
 	// Retrieve tars configuration (LLM Name and APIs)
-	let config = context.globalState.get('tarsConfiguration');
+	let config = await getConfiguration(context);
 	if (!config) {
 		await configureTars(context);
-		config = context.globalState.get('tarsConfiguration');
+		config = await getConfiguration(context);
 	}
 
 	// configureTars does not wait for the user to save: without a configuration the command stops here
-	const { llmName, llmType, apiKey } = config;
-	const llmConfig = { llmName, llmType, apiKey };
+	const { llmName, llmType, apiKey, baseUrl } = config;
+	const llmConfig = { llmName, llmType, apiKey, baseUrl };
 
 	// Retrieve user profile (Theory Of Mind stuff)
 	let userMind = context.globalState.get('userMind');
