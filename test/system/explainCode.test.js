@@ -187,13 +187,23 @@ suite('Explain Code', () => {
 		assert.deepStrictEqual(colori, [colori[0], colori[1], colori[0], colori[1]]);
 	});
 
-	test('TC_33 senza parti spiegate non mostra decorazioni né avvisi', async () => {
+	test('TC_33 dopo tre risposte senza parti spiegate salta l\'unità e lo notifica', async () => {
 		await preparaBase();
 		openai.gestore = RISPOSTE_OPENAI['R-OA3'];
 
 		await esegui('Explain Code');
 
-		await verificaSpiegazioneCompletata({ decorazioni: [] });
+		await attendiNotifica('Task Completed!');
+		const notifiche = await leggiNotifiche();
+		const errori = notifiche.filter((n) => n.tipo === 'error').map((n) => n.testo);
+		assert.strictEqual(errori.length, 2, `Notifiche: ${JSON.stringify(notifiche)}`);
+		assert.ok(errori.every((testo) => testo.startsWith('Error during Agent execution')));
+		assert.ok(errori[0].includes('lines 1-3'), errori[0]);
+		assert.ok(errori[1].includes('lines 5-7'), errori[1]);
+		assert.ok(!notifiche.some((n) => n.testo.includes('No match found')));
+		assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare),
+			[SOMMA, SOMMA, SOMMA, PRODOTTO, PRODOTTO, PRODOTTO]);
+		assert.deepStrictEqual(await leggiDecorazioni(), []);
 	});
 
 	test('TC_34 avvisa se il testo spiegato non è nel codice', async () => {

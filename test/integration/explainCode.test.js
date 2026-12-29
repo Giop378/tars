@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-43).
+// IT-34, IT-36 – IT-43, IT-50).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -519,5 +519,21 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.strictEqual(chiamate.length, 2 * UNITA.length);
 		assert.deepStrictEqual(chiamate.slice(UNITA.length).map((c) => c.codice), UNITA.map((u) => u.codice));
 		assert.ok(chiamate.slice(UNITA.length).every((c) => c.modello.clientConfig.baseURL === 'https://due.example/v1'));
+	});
+
+	test('IT-50 (CR-03) un\'unità con un elenco di spiegazioni vuoto è saltata con una notifica e, rilanciando il comando, è l\'unica richiesta', async () => {
+		const chiamate = h.stubModello((codice, n) => (n < 3 ? { results: [] } : h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+		await explainCodeCommand(contesto);
+		const errori = h.testiNotifiche(notifiche.errore);
+		assert.strictEqual(errori.length, 1);
+		assert.ok(errori[0].includes('lines 2-2'), 'la notifica indica le righe dell\'unità saltata');
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length - 1);
+		const richieste = chiamate.length;
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(chiamate.slice(richieste).map((c) => c.codice), [UNITA[0].codice]);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
 	});
 });

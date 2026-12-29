@@ -95,9 +95,9 @@ async function planner(state) {
         throw new Error(error.message);
     }
 
-    // without a function call in the answer, the model returns undefined
-    if (!Array.isArray(response?.results)) {
-        return { syntaxCheckMessage: "The answer does not contain the list of results.", currentAttemptNumber };
+    // without a function call in the answer, the model returns undefined; an empty list explains nothing
+    if (!Array.isArray(response?.results) || response.results.length === 0) {
+        return { syntaxCheckMessage: "The list of results is missing or empty.", currentAttemptNumber };
     }
 
     const jsonList = response.results.map(item => ({
