@@ -1,14 +1,11 @@
-const { END, START } = require("@langchain/langgraph");
-const { StateGraph } = require("@langchain/langgraph");
+const { START, StateGraph } = require("@langchain/langgraph");
 const { ChatPromptTemplate } = require("@langchain/core/prompts");
 const { LLMFactory } = require("./llmFactory");
-const { PLANNING_SYSTEM_PROMPT, CRITIQUE_SYSTEM_PROMPT } = require("./agentUtils.js");
-const { doubleBraces, cleanLLMAnswer, formatTemplate, extractUsedConstructs } = require("./agentUtils.js")
+const { PLANNING_SYSTEM_PROMPT, doubleBraces, extractUsedConstructs } = require("./agentUtils.js")
 const { agentState } = require("./agentState.js")
 const { logger } = require("../utils/logger")
 const vscode = require('vscode');
 const { z } = require('zod')
-const { ChatOpenAI } = require("@langchain/OpenAI");
 
 async function planner(state) {
     const schema = z.object({
@@ -20,22 +17,10 @@ async function planner(state) {
         ).describe("A list of code snippets with their descriptions")
     }).describe("An object containing a list of results");
 
-    let llm = new ChatOpenAI({
-        apiKey: state["llmAPI"],
-        model: state["modelName"],
-        temperature: 0,
-        maxTokens: 10000,
-        maxRetries: 5
-    }).withStructuredOutput(schema, {
-        strict: true,
-    });
-
     // from all the imports, extract only the ones actually used in the code we are analyzing
     const importedConstructsCode = extractUsedConstructs(state["inputCode"], state["importedConstructs"])
     logger.warn("agent", state["inputCode"])
-    // CASO BASE: PRIMA RUN
-    if (state["syntaxCheckMessage"] === undefined) {
-        let userInput = `
+    let userInput = `
             ## User mental state: 
             ${state["userProfile"]}
 
@@ -45,48 +30,30 @@ async function planner(state) {
             ## Source code That you will describe: 
             ${doubleBraces(state["inputCode"])}`;
 
-        console.log(`DOCUMENTAZIONE = ${state["documentationContext"]}`)
-        if (state["documentationContext"]) {
-            userInput += `
+    console.log(`DOCUMENTAZIONE = ${state["documentationContext"]}`)
+    if (state["documentationContext"]) {
+        userInput += `
             ## Documentation Context: 
             ${doubleBraces(state["documentationContext"])}`;
-        }
-
-        var prompt = ChatPromptTemplate.fromMessages([
-            [
-                "system",
-                PLANNING_SYSTEM_PROMPT
-            ],
-            [
-                "user",
-                userInput
-            ],
-        ]);
-
-        state["currentAttemptNumber"] = 0;
     }
 
-    // CASO IN CUI ABBIAMO UNA CRITICA
-    else if (state["critique"] !== "OK") {
-        logger.warn("agent", "critique found.")
-        logger.warn("agent", `${state["critique"]}`)
-        var prompt = ChatPromptTemplate.fromMessages([
-            [
-                "system",
-                PLANNING_SYSTEM_PROMPT
-            ],
-            [
-                "user",
-                doubleBraces("DO NOT ADD ```json in the response. This is the source code: " + state["inputCode"] + " This is your older answer: " + state["outputString"] + " this is my critique for you: " + state["critique"])
-            ],
-        ]);
+    const prompt = ChatPromptTemplate.fromMessages([
+        [
+            "system",
+            PLANNING_SYSTEM_PROMPT
+        ],
+        [
+            "user",
+            userInput
+        ],
+    ]);
 
-        state["currentAttemptNumber"] = state["currentAttemptNumber"] + 1;
-    }
+    state["currentAttemptNumber"] = 0;
 
     let response;
 
     try {
+        const llm = await LLMFactory.createLLM(state["llmConfig"], schema);
         const chain = prompt.pipe(llm);
         response = await chain.invoke();
     } catch (error) {
@@ -106,7 +73,6 @@ async function planner(state) {
     const newResponseString = JSON.stringify(jsonList, null, 2);
 
     console.log(newResponseString);
-    // responseString = cleanLLMAnswer(responseString)
 
     if (!responseString) {
         return { inputCode: state["inputCode"] };
@@ -150,65 +116,10 @@ async function syntaxCheckNode(state) {
     };
 }
 
-async function critiqueNode(state) {
-    let llm = await LLMFactory.createLLM(state["llmType"], state["modelName"], state["llmAPI"]);
-
-    const prompt = ChatPromptTemplate.fromMessages([
-        [
-            "system",
-            CRITIQUE_SYSTEM_PROMPT
-        ],
-        [
-            "user",
-            doubleBraces("Respond only with OK or NOT OK. This is the structure: \n" + doubleBraces(JSON.stringify(state["outputStructure"])))
-        ],
-    ]);
-
-    const chain = prompt.pipe(llm);
-    let response = await chain.invoke();
-    let critiqueResponseString = response["content"]
-    critiqueResponseString = cleanLLMAnswer(critiqueResponseString)
-    console.log("critique response = ", critiqueResponseString)
-
-    if (!critiqueResponseString) {
-        return { inputCode: state["inputCode"] };
-    }
-
-    return { critique: critiqueResponseString };
-}
-
-async function isCritiqueOK(state) {
-    if (state["critique"] === "OK" || state["critique"] === "\nOK") {
-        return END;
-    }
-    else
-        if (state["currentAttemptNumber"] > state["maxAttempts"]) {
-            return END
-        }
-    return "plannerNode"
-}
-
-async function isSyntaxOK(state) {
-    if (state["syntaxCheckMessage"] === "OK") {
-        //return "critiqueNode";
-        return END;
-    }
-    else
-        if (state["currentAttemptNumber"] > state["maxAttempts"]) {
-            vscode.window.showInformationMessage(`Can not provide explanations for ${state["inputCode"].slice(0, 30)}`)
-            return END
-        }
-
-    return "plannerNode"
-}
-
 const agent = new StateGraph(agentState)
     .addNode("plannerNode", planner)
     .addNode("syntaxCheck", syntaxCheckNode)
-    //.addNode("critiqueNode", critiqueNode)
     .addEdge(START, "plannerNode")
-    .addEdge("plannerNode", "syntaxCheck")
-//.addConditionalEdges("syntaxCheck", isSyntaxOK)
-//.addConditionalEdges("critiqueNode", isCritiqueOK);
+    .addEdge("plannerNode", "syntaxCheck");
 
 module.exports = { agent };

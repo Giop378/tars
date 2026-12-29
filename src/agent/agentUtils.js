@@ -46,23 +46,6 @@ Examples of adaptation based on user preferences:
 - If the user is **experienced** and prefers high-level insights, use **larger clusters** and provide **concise descriptions** that focus only on the overall purpose and logic of each block, avoiding syntax-level commentary.
 `;
 
-const CRITIQUE_SYSTEM_PROMPT = `You are provided with the following structure:
-{{
-    "text": "code snippet in a string format",
-    "description": "description (max 3 lines of text in which there is a description in natural language what the code does)"
-}}
-
-Your task is to evaluate whether the description is **Semantically correct** — it accurately reflects what the code actually does.
-
-Respond as follows:
-- If the description is correct, complete, and clear, reply with **only**: OK  
-- If the description is incorrect, incomplete, or misleading in any way, reply with: NOT OK 
-and then, provide a revised version of the description.
-
-Do not include any introductory or explanatory text.
-Focus only on the correctness and quality of the description.`;
-
-
 /**
  * Escapes all curly braces in a string by doubling them.
  * @param {string} input - The input string containing curly braces.
@@ -70,34 +53,6 @@ Focus only on the correctness and quality of the description.`;
  */
 function escapeCurlyBraces(input) {
     return input.replace(/[\{\}]/g, match => match + match);
-}
-
-/**
- * This function removes unnecessary tokens from the LLM Answers
- * @param {import("@langchain/core/messages").MessageContent} LLMAnswer
- */
-function cleanLLMAnswer(LLMAnswer, programmingLanguage = "") {
-    // Deepseek-specific cleaning
-    let responseString = LLMAnswer.toString().split("</think>\n").pop();
-
-    // check if this starts with ```json or ```language
-    if (responseString.startsWith('\`\`\`json') || responseString.startsWith(' \`\`\`json') || responseString.startsWith('\n\`\`\`json')) {
-        responseString = responseString.toString().split("```json").pop();
-        responseString = responseString.toString().split("```")[0];
-    }
-
-    if (responseString.startsWith(`\`\`\`${programmingLanguage}`)) {
-        responseString = responseString.toString().split(`\`\`\`${programmingLanguage}`).pop();
-        responseString = responseString.toString().split("```")[0];
-    }
-
-    return responseString
-}
-
-function formatTemplate(template, values) {
-    return template.replace(/\{(\w+)\}/g, (match, key) => {
-        return key in values ? values[key] : match;
-    });
 }
 
 function extractUsedConstructs(inputCode, importedConstructs) {
@@ -115,10 +70,7 @@ function extractUsedConstructs(inputCode, importedConstructs) {
 
 module.exports = {
     PLANNING_SYSTEM_PROMPT,
-    CRITIQUE_SYSTEM_PROMPT,
     doubleBraces: escapeCurlyBraces,
-    cleanLLMAnswer,
-    formatTemplate,
     extractUsedConstructs
 }
 

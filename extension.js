@@ -12,7 +12,6 @@ const {flushDB} = require("./src/vectorDB/vectorStore.js");
  * @param {vscode.ExtensionContext} context
  */
 function activate(context) {
-	// TODO initialize chrome vector db instance if not present
 	const commands = [
 		{
 			name: 'tars.explain-code', callback: async () => {

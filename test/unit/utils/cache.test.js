@@ -1,4 +1,4 @@
-// Test di unità di src/utils/cache.js (UT-01 – UT-05).
+// Test di unità di src/utils/cache.js (UT-01 – UT-05, UT-76 – UT-81).
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +10,11 @@ const { percorsoSorgente, ricaricaModulo, catturaConsole } = require('../helpers
 const FILE_CACHE = path.join(path.dirname(percorsoSorgente('utils/cache.js')), 'explanationCache.json');
 const FILE_COPIA = FILE_CACHE + '.copia-test';
 
-const hash = (testo) => crypto.createHash('sha256').update(testo).digest('hex');
+const PROFILO = 'User profile: - experience: Beginner';
+const GPT_4O = { llmName: 'gpt-4o', llmType: 'openai', apiKey: 'sk-test' };
+const SPIEGAZIONE = [{ text: 'return 1;', description: 'Restituisce 1' }];
+
+const leggiFileCache = () => JSON.parse(fs.readFileSync(FILE_CACHE, 'utf-8'));
 const eliminaFileCache = () => fs.rmSync(FILE_CACHE, { force: true });
 
 suite('utils/cache.js', () => {
@@ -43,32 +47,31 @@ suite('utils/cache.js', () => {
 	});
 
 	test('UT-01 getCachedExplanation restituisce undefined per un codice mai salvato', () => {
-		assert.strictEqual(cache.getCachedExplanation('function f() {}'), undefined);
+		assert.strictEqual(cache.getCachedExplanation('function f() {}', PROFILO, GPT_4O), undefined);
 	});
 
 	test('UT-02 storeExplanation rende la spiegazione leggibile e la salva su file con chiave SHA-256', () => {
-		const spiegazione = [{ text: 'return 1;', description: 'Restituisce 1' }];
+		cache.storeExplanation('codice A', PROFILO, GPT_4O, SPIEGAZIONE);
 
-		cache.storeExplanation('codice A', spiegazione);
-
-		assert.deepStrictEqual(cache.getCachedExplanation('codice A'), spiegazione);
-		const suDisco = JSON.parse(fs.readFileSync(FILE_CACHE, 'utf-8'));
-		assert.deepStrictEqual(suDisco, { [hash('codice A')]: spiegazione });
+		assert.deepStrictEqual(cache.getCachedExplanation('codice A', PROFILO, GPT_4O), SPIEGAZIONE);
+		const suDisco = Object.entries(leggiFileCache());
+		assert.strictEqual(suDisco.length, 1);
+		assert.match(suDisco[0][0], /^[0-9a-f]{64}$/);
+		assert.deepStrictEqual(suDisco[0][1], SPIEGAZIONE);
 	});
 
 	test('UT-03 testi diversi (stesso codice, profilo diverso) hanno chiavi diverse', () => {
-		cache.storeExplanation('codice' + 'profilo 1', [{ text: 'x', description: 'uno' }]);
+		cache.storeExplanation('codice', 'profilo 1', GPT_4O, SPIEGAZIONE);
 
-		assert.strictEqual(cache.getCachedExplanation('codice' + 'profilo 2'), undefined);
+		assert.strictEqual(cache.getCachedExplanation('codice', 'profilo 2', GPT_4O), undefined);
 	});
 
 	test('UT-04 all\'importazione carica le spiegazioni già presenti nel file', () => {
-		const spiegazione = [{ text: 'let a = 1;', description: 'No exp' }];
-		fs.writeFileSync(FILE_CACHE, JSON.stringify({ [hash('codice B')]: spiegazione }), 'utf-8');
+		cache.storeExplanation('codice B', PROFILO, GPT_4O, SPIEGAZIONE);
 
 		cache = ricaricaModulo('utils/cache.js');
 
-		assert.deepStrictEqual(cache.getCachedExplanation('codice B'), spiegazione);
+		assert.deepStrictEqual(cache.getCachedExplanation('codice B', PROFILO, GPT_4O), SPIEGAZIONE);
 	});
 
 	test('UT-05 con un file di cache non valido avvisa e parte da una cache vuota senza errori', async () => {
@@ -77,9 +80,59 @@ suite('utils/cache.js', () => {
 		const righe = await catturaConsole(() => { cache = ricaricaModulo('utils/cache.js'); });
 
 		assert.ok(righe.some((r) => r.metodo === 'warn' && r.testo.includes('Failed to parse cache file')));
-		assert.strictEqual(cache.getCachedExplanation('codice B'), undefined);
+		assert.strictEqual(cache.getCachedExplanation('codice B', PROFILO, GPT_4O), undefined);
 		// La cache resta utilizzabile: il primo salvataggio riscrive un file valido.
-		cache.storeExplanation('codice B', [{ text: 'x', description: 'y' }]);
-		assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(FILE_CACHE, 'utf-8'))), [hash('codice B')]);
+		cache.storeExplanation('codice B', PROFILO, GPT_4O, SPIEGAZIONE);
+		assert.deepStrictEqual(Object.values(leggiFileCache()), [SPIEGAZIONE]);
+	});
+
+	test('UT-76 (CR-01) la spiegazione di un modello non è restituita per un altro modello', () => {
+		cache.storeExplanation('codice', PROFILO, GPT_4O, SPIEGAZIONE);
+
+		assert.strictEqual(cache.getCachedExplanation('codice', PROFILO, { ...GPT_4O, llmName: 'gpt-4.1-mini' }), undefined);
+	});
+
+	test('UT-77 (CR-01) la spiegazione di un modello non è restituita per un modello con lo stesso nome di un altro fornitore', () => {
+		cache.storeExplanation('codice', PROFILO, GPT_4O, SPIEGAZIONE);
+
+		assert.strictEqual(cache.getCachedExplanation('codice', PROFILO, { ...GPT_4O, llmType: 'altro-fornitore' }), undefined);
+	});
+
+	test('UT-78 (CR-01) le spiegazioni di due modelli per lo stesso codice e profilo sono conservate entrambe', () => {
+		const altroModello = { ...GPT_4O, llmName: 'gpt-4.1-mini' };
+		const altraSpiegazione = [{ text: 'return 1;', description: 'Termina restituendo 1' }];
+		cache.storeExplanation('codice', PROFILO, GPT_4O, SPIEGAZIONE);
+		cache.storeExplanation('codice', PROFILO, altroModello, altraSpiegazione);
+
+		cache = ricaricaModulo('utils/cache.js');
+
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, GPT_4O), SPIEGAZIONE);
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, altroModello), altraSpiegazione);
+	});
+
+	test('UT-79 (CR-01) una voce salvata prima della CR-01, priva del modello, non è riusata e non produce errori', () => {
+		// Nella baseline la chiave era l'hash di codice e profilo, senza il modello.
+		const chiaveBaseline = crypto.createHash('sha256').update('codice' + PROFILO).digest('hex');
+		fs.writeFileSync(FILE_CACHE, JSON.stringify({ [chiaveBaseline]: SPIEGAZIONE }), 'utf-8');
+
+		cache = ricaricaModulo('utils/cache.js');
+
+		assert.strictEqual(cache.getCachedExplanation('codice', PROFILO, GPT_4O), undefined);
+		const nuova = [{ text: 'x', description: 'y' }];
+		cache.storeExplanation('codice', PROFILO, GPT_4O, nuova);
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, GPT_4O), nuova);
+	});
+
+	test('UT-80 (CR-01) con una chiave API diversa la spiegazione dello stesso modello è riusata', () => {
+		cache.storeExplanation('codice', PROFILO, GPT_4O, SPIEGAZIONE);
+
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, { ...GPT_4O, apiKey: 'sk-altra' }), SPIEGAZIONE);
+	});
+
+	test('UT-81 (CR-01) la spiegazione di un codice non è restituita per un altro codice, neppure se codice e profilo uniti danno lo stesso testo', () => {
+		cache.storeExplanation('codice AB', 'C', GPT_4O, SPIEGAZIONE);
+
+		assert.strictEqual(cache.getCachedExplanation('codice X', 'C', GPT_4O), undefined);
+		assert.strictEqual(cache.getCachedExplanation('codice A', 'BC', GPT_4O), undefined);
 	});
 });

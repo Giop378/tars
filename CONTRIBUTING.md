@@ -73,8 +73,10 @@ Rif. CR-01
 
 ## Test falliti e difetti
 
-- Ogni test fallito si registra come **incident** (`TI-NN`) e se ne individua la causa: difetto del
-  sistema, errore nel test o problema dell'ambiente. Per i test falliti **non si apre una issue**.
+- Ogni fallimento di un **test completo** si registra come **incident** (`TI-NN`) e se ne individua la
+  causa: difetto del sistema, errore nel test o problema dell'ambiente. Non si registrano gli errori di
+  stesura di un test nuovo, corretti prima del suo primo commit; i difetti del sistema si registrano
+  sempre. Per i test falliti **non si apre una issue**.
 - Un difetto si corregge nel **branch in cui è stato rilevato**, con **un commit per difetto** che
   contiene solo la correzione e cita il suo `TI-NN`; la pull request del branch elenca i difetti
   corretti.

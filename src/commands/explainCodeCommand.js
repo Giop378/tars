@@ -1,4 +1,3 @@
-const { LLMType } = require("../agent/agentState.js")
 const vscode = require('vscode');
 const { agent } = require("../agent/agent");
 const { findConstructs, extractImportedConstructs } = require("../utils/constructsRetriever")
@@ -13,7 +12,6 @@ const { runTomQuiz } = require("./tomCommand.js")
 const { configureTars } = require("./configureTarsCommand.js")
 const { toggleDecorations } = require("./toggleDecorationsCommand.js")
 const { retrieve } = require("../vectorDB/vectorRetriever")
-const path = require("path")
 
 /**
  * Analyzes the active code editor and generates contextual explanations for 
@@ -41,10 +39,10 @@ async function explainCodeCommand(context) {
 		await configureTars(context);
 		config = context.globalState.get('tarsConfiguration');
 	}
-	
-	const llmName = config.llmName;
-	const llmType = config.llmType;
-	const llmAPI = config.apiKey;
+
+	// configureTars does not wait for the user to save: without a configuration the command stops here
+	const { llmName, llmType, apiKey } = config;
+	const llmConfig = { llmName, llmType, apiKey };
 
 	// Retrieve user profile (Theory Of Mind stuff)
 	let userMind = context.globalState.get('userMind');
@@ -99,7 +97,7 @@ async function explainCodeCommand(context) {
 		const documentation = await retrieve(construct.name)
 		const contentString = documentation.map(doc => doc[0].pageContent).join('\n\n\n');
 		console.log(`\n\n documentation = ${contentString}`)
-		const cached = getCachedExplanation(construct.sourceCode + userMindString);
+		const cached = getCachedExplanation(construct.sourceCode, userMindString, llmConfig);
 		let outputList;
 		if (cached) {
 			outputList = normalizeOutputStructure(cached);
@@ -108,12 +106,10 @@ async function explainCodeCommand(context) {
 			let agentResponse;
 			try {
 				agentResponse = await agentInstance.invoke({
-					modelName: llmName,
+					llmConfig: llmConfig,
 					inputCode: construct.sourceCode,
-					llmType: llmType === "api" ? LLMType.OPENAI : LLMType.OLLAMA,
 					maxAttempts: 3,
 					userProfile: userMindString,
-					llmAPI: llmAPI,
 					importedConstructs: importedConstructs,
 					documentationContext: contentString
 				});
@@ -121,7 +117,7 @@ async function explainCodeCommand(context) {
 				console.error("Error during agent invocation:", error);
 			}
 			outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
-			storeExplanation(construct.sourceCode + userMindString, outputList);
+			storeExplanation(construct.sourceCode, userMindString, llmConfig, outputList);
 		}
 
 

@@ -7,9 +7,16 @@ const CACHE_PATH = path.join(__dirname, 'explanationCache.json');
 // Local in-memory cache
 const explanationCache = new Map();
 
-// Utility to hash the code snippet
-function getHash(text) {
-    return crypto.createHash('sha256').update(text).digest('hex');
+/**
+ * Computes the cache key of an explanation. The same code can have different explanations,
+ * depending on the user profile and on the model (provider and name) that generates them.
+ * @param {string} sourceCode
+ * @param {string} userProfile
+ * @param {{llmName: string, llmType: string}} llmConfig
+ */
+function getKey(sourceCode, userProfile, llmConfig) {
+    const parts = [sourceCode, userProfile, llmConfig.llmType, llmConfig.llmName];
+    return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
 // Load cache from JSON file into the Map
@@ -35,8 +42,8 @@ function saveCacheToDisk() {
 }
 
 // Retrieve explanation list from cache
-function getCachedExplanation(sourceCode) {
-    const key = getHash(sourceCode);
+function getCachedExplanation(sourceCode, userProfile, llmConfig) {
+    const key = getKey(sourceCode, userProfile, llmConfig);
     const element = explanationCache.get(key);
     if (element) {
          console.log(`Reading from cache: ${JSON.stringify(element, null, 2)}`);
@@ -46,10 +53,10 @@ function getCachedExplanation(sourceCode) {
 }
 
 // Store explanation list in cache and persist to disk
-function storeExplanation(sourceCode, elementList) {
+function storeExplanation(sourceCode, userProfile, llmConfig, elementList) {
     console.log("£££");
     console.log("Saving in cache...");
-    const key = getHash(sourceCode);
+    const key = getKey(sourceCode, userProfile, llmConfig);
     explanationCache.set(key, elementList);
     saveCacheToDisk();
 }

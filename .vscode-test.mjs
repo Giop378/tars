@@ -35,11 +35,6 @@ export default defineConfig({
 			'**/.vscode-test/**',
 			// Copia di VS Code ed estensione impacchettata create da ExTester per i test di sistema.
 			'**/test-resources/**',
-			// Elementi non attivi (Report iniziale): esclusi dal calcolo.
-			'**/src/agent/llmFactory.js',
-			'**/src/agent/myCustomChatModel.js',
-			'**/src/config/**',
-			'**/src/utils/stringUtils.js',
 		],
 		reporter: ['text', 'html'],
 	},

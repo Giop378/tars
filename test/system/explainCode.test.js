@@ -1,4 +1,4 @@
-// Test di sistema del comando Explain Code (TC_21…TC_41).
+// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60).
 const assert = require('assert');
 const { openai, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare } = require('./stub/stubServizi');
 const {
@@ -302,5 +302,26 @@ suite('Explain Code', () => {
 		assert.strictEqual(openai.richieste.length, 1);
 		assert.deepStrictEqual(testiOllama(), ['return a + b;']);
 		assert.deepStrictEqual(await leggiDecorazioni(), []);
+	});
+
+	test('TC_60 (CR-01) non riusa le spiegazioni salvate in una sessione precedente con un altro modello', async () => {
+		await preparaBase({ configurazione: { ...C1, modello: 'GPT-4.1 Mini' } });
+		openai.gestore = RISPOSTE_OPENAI['R-OA2'];
+		await esegui('Explain Code');
+		await verificaSpiegazioneCompletata({
+			modello: 'gpt-4.1-mini',
+			decorazioni: [
+				{ riga: 'function somma(a, b) {', spiegazione: 'Spiegazione di prova 1.1' },
+				{ riga: '  return a + b;', spiegazione: 'Spiegazione di prova 1.2' },
+				{ riga: 'function prodotto(a, b) {', spiegazione: 'Spiegazione di prova 2.1' },
+				{ riga: '  return a * b;', spiegazione: 'Spiegazione di prova 2.2' },
+			],
+		});
+		await preparaBase({ conservaCache: true }); // ricarica la finestra e configura C1 (GPT-4o)
+
+		await esegui('Explain Code');
+
+		// Due nuove richieste a gpt-4o e le sole spiegazioni nuove, nessuna di quelle in cache.
+		await verificaSpiegazioneCompletata();
 	});
 });
