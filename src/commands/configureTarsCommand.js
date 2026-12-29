@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const { LLMType } = require("../agent/agentState.js")
+const { LLMFactory } = require("../agent/llmFactory.js")
 
 // Name of the API key in the protected storage of VS Code
 const API_KEY_SECRET = "tarsApiKey";
@@ -33,23 +34,32 @@ function configureTars(context) {
                 const answers = message.value.answers;
                 const answerTo = (question) => answers.find(x => x.question === question)?.answer || null;
 
-                // the panel sends an address only for the compatible services
                 const baseUrl = answerTo("Base URL");
-                const config = { llmName: answerTo("LLM"), llmType: LLMType.OPENAI };
-                if (baseUrl) {
-                    config.llmType = LLMType.OPENAI_COMPATIBLE;
-                    config.baseUrl = baseUrl;
-                }
+                const config = { llmName: answerTo("LLM"), ...serviceFor(baseUrl) };
 
                 await saveApiKey(context, answerTo(baseUrl ? "API Key" : "OpenAI API Key"));
                 await context.globalState.update("tarsConfiguration", config);
 
                 vscode.window.showInformationMessage("Configuration saved!");
+            } else if (message.type === "listModels") {
+                const { requestId, baseUrl, apiKey } = message.value;
+                const answer = { type: "models", requestId };
+                try {
+                    answer.models = await LLMFactory.listModels({ ...serviceFor(baseUrl), apiKey });
+                } catch (error) {
+                    answer.error = error.message;
+                }
+                await panel.webview.postMessage(answer);
             }
         },
         undefined,
         context.subscriptions
     );
+}
+
+/** Provider and address to use: the panel sends an address only for the compatible services. */
+function serviceFor(baseUrl) {
+    return baseUrl ? { llmType: LLMType.OPENAI_COMPATIBLE, baseUrl } : { llmType: LLMType.OPENAI };
 }
 
 /** Saves the API key in the protected storage; without a key it removes the previous one. */
@@ -142,6 +152,16 @@ function viewPanel() {
                 background-color: #005fa3;
             }
 
+            button.secondary {
+                margin-top: 10px;
+                padding: 8px;
+                background-color: #3a3d41;
+            }
+
+            button.secondary:hover {
+                background-color: #45494e;
+            }
+
             .container {
                 max-width: 500px;
                 margin: auto;
@@ -175,36 +195,13 @@ function viewPanel() {
                 Select OpenAI or a service compatible with its API.
             </div>
 
-            <div id="openaiFields">
-                <label for="llmName">OpenAI Model</label>
-                <select id="llmName">
-                    <option value="gpt-4o">GPT-4o</option>
-                    <option value="gpt-4.1">GPT-4.1</option>
-                    <option value="gpt-4.1-mini">GPT-4.1 Mini</option>
-                    <option value="gpt-4-turbo">GPT-4 Turbo</option>
-                    <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
-                </select>
-
-                <div class="description">
-                    Select the OpenAI model to use inside TARS.
-                </div>
-            </div>
-
             <div id="compatibleFields" hidden>
                 <label for="baseUrl">Service address</label>
-                <input type="text" id="baseUrl" placeholder="https://...">
+                <input type="text" id="baseUrl" placeholder="https://..." oninput="clearModels()">
                 <div id="baseUrlError" class="error" role="alert"></div>
 
                 <div class="description">
                     Your code and API key will be sent to this address.
-                </div>
-
-                <label for="modelName">Model</label>
-                <input type="text" id="modelName">
-                <div id="modelNameError" class="error" role="alert"></div>
-
-                <div class="description">
-                    Name of the model, as written in the documentation of the service.
                 </div>
             </div>
 
@@ -216,6 +213,19 @@ function viewPanel() {
                 Your API key will be stored in the protected storage of VS Code.
             </div>
 
+            <label for="modelName">Model</label>
+            <input type="text" id="modelName" oninput="showModels()">
+            <div id="modelNameError" class="error" role="alert"></div>
+
+            <div class="description">
+                Type the name of the model, or load the models of the service and choose one.
+            </div>
+
+            <button id="loadModels" class="secondary" onclick="loadModels()">Load models</button>
+            <div id="modelsError" class="error" role="alert"></div>
+            <div id="modelsStatus" class="description" role="status"></div>
+            <select id="models" size="8" aria-label="Available models" onchange="chooseModel()" hidden></select>
+
             <button onclick="submitConfig()">Save configuration</button>
         </div>
 
@@ -225,16 +235,72 @@ function viewPanel() {
             const byId = (id) => document.getElementById(id);
             const isOpenAI = () => byId("service").value === "OpenAI";
 
+            let models = [];
+            let requestId = 0;
+
             function clearErrors() {
-                for (const id of ["baseUrlError", "modelNameError", "apiKeyError"]) {
-                    byId(id).textContent = "";
+                for (const error of document.querySelectorAll(".error")) {
+                    error.textContent = "";
                 }
             }
+
+            const hasErrors = () => [...document.querySelectorAll(".error")].some((error) => error.textContent);
+
+            // Forgets the loaded models; the answer to a request still in progress will be ignored
+            function clearModels() {
+                requestId++;
+                models = [];
+                byId("loadModels").disabled = false;
+                byId("modelsError").textContent = "";
+                showModels();
+            }
+
+            // Lists the loaded models whose name contains the text of the model field
+            function showModels() {
+                const text = byId("modelName").value.trim().toLowerCase();
+                const matching = models.filter((name) => name.toLowerCase().includes(text));
+                byId("models").replaceChildren(...matching.map((name) => new Option(name, name)));
+                byId("models").hidden = matching.length === 0;
+                byId("modelsStatus").textContent = models.length ? matching.length + " of " + models.length + " models" : "";
+            }
+
+            function chooseModel() {
+                byId("modelName").value = byId("models").value;
+                byId("modelNameError").textContent = "";
+            }
+
+            // The request is sent by the extension: the panel cannot reach the services
+            function loadModels() {
+                clearErrors();
+                clearModels();
+                checkService();
+                if (hasErrors()) {
+                    return;
+                }
+                byId("loadModels").disabled = true;
+                byId("modelsStatus").textContent = "Loading models...";
+                const baseUrl = isOpenAI() ? null : byId("baseUrl").value.trim();
+                vscode.postMessage({ type: "listModels", value: { requestId, baseUrl, apiKey: byId("apiKey").value.trim() } });
+            }
+
+            window.addEventListener("message", ({ data }) => {
+                if (data.type !== "models" || data.requestId !== requestId) {
+                    return;
+                }
+                clearModels();
+                models = data.models || [];
+                showModels();
+                if (models.length === 0) {
+                    byId("modelsError").textContent = "Model list not available: "
+                        + (data.error || "the service did not list any suitable model") + ". You can type the name of the model.";
+                }
+            });
 
             // Shows the fields of the selected service, with its address already filled in
             function showService() {
                 clearErrors();
-                byId("openaiFields").hidden = !isOpenAI();
+                byId("modelName").value = "";
+                clearModels();
                 byId("compatibleFields").hidden = isOpenAI();
                 byId("apiKeyLabel").textContent = isOpenAI() ? "OpenAI API Key" : "API Key";
                 byId("apiKey").placeholder = isOpenAI() ? "sk-..." : "";
@@ -252,25 +318,29 @@ function viewPanel() {
                 }
             }
 
-            function submitConfig() {
-                const baseUrl = byId("baseUrl").value.trim();
-                const llmName = isOpenAI() ? byId("llmName").value : byId("modelName").value.trim();
-                const apiKey = byId("apiKey").value;
-                clearErrors();
-
-                // alert() is blocked inside VS Code webviews
-                if (!isOpenAI() && !isValidAddress(baseUrl)) {
+            // Checks address and API key; alert() is blocked inside VS Code webviews
+            function checkService() {
+                if (!isOpenAI() && !isValidAddress(byId("baseUrl").value.trim())) {
                     byId("baseUrlError").textContent = "Please insert a valid service address.";
                 }
-                if (!llmName) {
-                    byId("modelNameError").textContent = "Please insert the model name.";
-                }
-                if (apiKey.trim() === "") {
+                if (byId("apiKey").value.trim() === "") {
                     byId("apiKeyError").textContent = isOpenAI()
                         ? "Please insert your OpenAI API Key."
                         : "Please insert your API Key.";
                 }
-                if ([...document.querySelectorAll(".error")].some((error) => error.textContent)) {
+            }
+
+            function submitConfig() {
+                const baseUrl = byId("baseUrl").value.trim();
+                const llmName = byId("modelName").value.trim();
+                const apiKey = byId("apiKey").value;
+                clearErrors();
+
+                checkService();
+                if (!llmName) {
+                    byId("modelNameError").textContent = "Please insert the model name.";
+                }
+                if (hasErrors()) {
                     return;
                 }
 

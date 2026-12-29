@@ -8,6 +8,14 @@ const providers = new Map([
     [LLMType.OPENAI_COMPATIBLE, openaiCompatibleProvider],
 ]);
 
+function getProvider(llmType) {
+    const provider = providers.get(llmType);
+    if (!provider) {
+        throw new Error(`LLM provider not available: ${llmType}`);
+    }
+    return provider;
+}
+
 const LLMFactory = {
     /**
      * Single access point to the language models: creates the model of the configured provider.
@@ -16,11 +24,16 @@ const LLMFactory = {
      * @returns {Promise<import("@langchain/core/runnables").Runnable>}
      */
     createLLM: async function (llmConfig, schema) {
-        const provider = providers.get(llmConfig.llmType);
-        if (!provider) {
-            throw new Error(`LLM provider not available: ${llmConfig.llmType}`);
-        }
-        return provider.createModel(llmConfig, schema);
+        return getProvider(llmConfig.llmType).createModel(llmConfig, schema);
+    },
+
+    /**
+     * Asks the configured provider for the names of its models.
+     * @param {{llmType: string, apiKey: string, baseUrl?: string}} llmConfig - Provider, API key and address.
+     * @returns {Promise<string[]>}
+     */
+    listModels: async function (llmConfig) {
+        return getProvider(llmConfig.llmType).listModels(llmConfig);
     }
 };
 
