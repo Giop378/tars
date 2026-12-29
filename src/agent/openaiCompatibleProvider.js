@@ -12,6 +12,10 @@ const LIST_TIMEOUT_MS = 15000;
  * @returns {import("@langchain/core/runnables").Runnable} A model whose answers follow the schema.
  */
 function createModel(llmConfig, schema) {
+    if (!llmConfig.apiKey) {
+        // the client would use the OPENAI_API_KEY of the computer, sending it to another service
+        throw new Error("API key not found, please run Configure Tars again");
+    }
     return new ChatOpenAI({
         apiKey: llmConfig.apiKey,
         model: llmConfig.llmName,

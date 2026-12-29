@@ -509,6 +509,7 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 	test('IT-43 (CR-03) dopo il cambio di indirizzo, a parità di modello, le spiegazioni sono richieste di nuovo', async () => {
 		const servizio = { llmName: 'modello-prova', llmType: 'openai-compatible', baseUrl: 'https://uno.example/v1' };
 		await contesto.globalState.update('tarsConfiguration', servizio);
+		await contesto.secrets.store('tarsApiKey', 'sk-test-compatibile');
 		const chiamate = h.stubModello();
 		await apriSpiegato();
 		await explainCodeCommand(contesto);

@@ -1,4 +1,4 @@
-// Test di unità di src/agent/openaiCompatibleProvider.js (UT-82 – UT-83, UT-98 – UT-100, CR-03).
+// Test di unità di src/agent/openaiCompatibleProvider.js (UT-82 – UT-83, UT-98 – UT-100, UT-108, CR-03).
 // Nessuna richiesta reale: withStructuredOutput e fetch sono sostituiti da stub.
 const assert = require('assert');
 const sinon = require('sinon');
@@ -94,5 +94,12 @@ suite('agent/openaiCompatibleProvider.js', () => {
 				return true;
 			});
 		}
+	});
+
+	test('UT-108 (CR-03) senza la chiave salvata genera un errore e non usa quella di OpenAI del computer', () => {
+		sinon.stub(process, 'env').value({ ...process.env, OPENAI_API_KEY: 'sk-test-ambiente' });
+
+		assert.throws(() => createModel({ ...CONFIGURAZIONE, apiKey: undefined }, SCHEMA), /API key/);
+		assert.strictEqual(conFormato.callCount, 0, 'nessun client creato');
 	});
 });
