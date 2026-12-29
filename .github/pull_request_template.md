@@ -21,7 +21,7 @@
 
 - [ ] `npm test` eseguito (include ESLint)
 - [ ] Nessuna chiamata reale a OpenAI o Ollama nei test (solo stub)
-- [ ] Ogni test fallito registrato come incident (TI-NN) e valutato
+- [ ] Ogni test completo fallito registrato come incident (TI-NN) e valutato
 
 Se in questo ramo sono stati corretti difetti:
 - [ ] Ogni correzione con un commit dedicato che cita il suo TI-NN
@@ -37,7 +37,7 @@ Solo per l'ultima PR di una Change Request:
 
 ## Incident
 
-<!-- Una riga per ogni test fallito, qualunque sia la causa; altrimenti scrivere "nessuno".
+<!-- Una riga per ogni test completo fallito, qualunque sia la causa; altrimenti scrivere "nessuno".
 Causa: difetto del sistema, errore nel test o problema d'ambiente.
 Esito: corretto nel commit <hash>, difetto noto della CR-0N, test corretto, ambiente sistemato. -->
 
