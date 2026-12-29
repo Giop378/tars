@@ -1,4 +1,4 @@
-// Test di sistema del comando Configure Tars (TC_01…TC_06, TC_61…TC_69, TC_74…TC_78).
+// Test di sistema del comando Configure Tars (TC_01…TC_06, TC_61…TC_69, TC_74…TC_79).
 const assert = require('assert');
 const { By } = require('vscode-extension-tester');
 const { openai, compatibile, RISPOSTE_OPENAI } = require('./stub/stubServizi');
@@ -314,5 +314,13 @@ suite('Configure Tars', () => {
 		});
 
 		await attendiNotifica('Configuration saved!');
+	});
+
+	test('TC_79 (CR-03) una chiave incollata con spazi all\'inizio e alla fine è usata senza spazi', async () => {
+		await prepara({ configurazione: null, profilo: P1 });
+
+		await configuraESpiega({ ...C2, chiave: ` ${C2.chiave} ` });
+
+		await verificaServizioCompatibile();
 	});
 });

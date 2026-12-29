@@ -333,7 +333,7 @@ function viewPanel() {
             function submitConfig() {
                 const baseUrl = byId("baseUrl").value.trim();
                 const llmName = byId("modelName").value.trim();
-                const apiKey = byId("apiKey").value;
+                const apiKey = byId("apiKey").value.trim();
                 clearErrors();
 
                 checkService();
