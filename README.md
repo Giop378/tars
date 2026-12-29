@@ -55,8 +55,9 @@ Open the **Command Palette** (`F1`, `Ctrl+Shift+P`, or `Cmd+Shift+P`) and run th
 
 You will be prompted to provide the following information:
 
-1. **Model configuration**: Choose the model the **model name** in the dropdown menu.
-2. **API Key**: Provide your **OpenAI API key** when prompted.
+1. **Service**: Choose **OpenAI** or a service compatible with its API (Google Gemini, Groq, Mistral, OpenRouter, or *Other*).
+2. **Model configuration**: With OpenAI, choose the model in the dropdown menu. With the other services, check the **service address** (already filled in for the listed ones) and type the **model name**.
+3. **API Key**: Provide the **API key** of the chosen service. It is stored in the protected storage of VS Code.
 
 > 💡 You can rerun `Configure Tars` at any time to change these settings.
 
@@ -140,11 +141,12 @@ di avviare l'estensione con F5 (`npm test` e `npm run test:system` compilano da 
 | Copertura (report in `coverage/`) | `npx vscode-test --coverage` |
 | Test di sistema (ExTester) | `npm run test:system` |
 
-I test di sistema avviano due server stub al posto dei servizi esterni: OpenAI (indirizzo passato
-all'estensione con `OPENAI_BASE_URL`) e Ollama (porta 11434). **Ollama deve essere chiuso** durante
-i test di sistema: se la porta è occupata il comando si ferma. Non servono chiavi API reali.
+I test di sistema avviano tre server stub al posto dei servizi esterni: OpenAI (indirizzo passato
+all'estensione con `OPENAI_BASE_URL`), un servizio compatibile con la sua API (porta 8791) e Ollama
+(porta 11434). **Ollama deve essere chiuso** durante i test di sistema: se la porta è occupata il
+comando si ferma. Non servono chiavi API reali.
 
-I test di sistema durano circa 15 minuti e comandano VS Code dall'esterno. La sua finestra deve restare in
+I test di sistema durano circa 17 minuti e comandano VS Code dall'esterno. La sua finestra deve restare in
 primo piano: nel frattempo non usare il computer. In alternativa, per non mostrarla e continuare a lavorare:
 `npm run test:system -- --hidden_window`.
 
