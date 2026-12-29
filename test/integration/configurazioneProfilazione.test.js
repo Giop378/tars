@@ -1,4 +1,4 @@
-// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12).
+// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12, IT-44 – IT-45).
 // Moduli reali: configureTarsCommand.js e tomCommand.js, con lo stato globale dell'estensione,
 // fino all'uso di configurazione e profilo in explainCodeCommand.js e nell'agente. Sostituiti: la
 // creazione dei pannelli Webview (il test invia i messaggi che il pannello reale invia al
@@ -62,15 +62,15 @@ suite('Integrazione: configurazione e profilazione', () => {
 		await pannelli[0].ricevi(messaggioConfigurazione('gpt-4.1', 'sk-test-pannello'));
 
 		assert.deepStrictEqual(contesto.globalState.get('tarsConfiguration'),
-			{ llmName: 'gpt-4.1', llmType: 'openai', apiKey: 'sk-test-pannello' });
+			{ llmName: 'gpt-4.1', llmType: 'openai' }, 'la chiave non è nello stato globale');
 		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['Configuration saved!']);
 		notifiche.info.resetHistory();
-		configureTarsCommand.showConfig(contesto);
+		await configureTarsCommand.showConfig(contesto);
 		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['- LLM: gpt-4.1\n- Type: openai\n- OpenAI API: ******']);
 
 		await configureTarsCommand.flushConfiguration(contesto);
 		notifiche.info.resetHistory();
-		configureTarsCommand.showConfig(contesto);
+		await configureTarsCommand.showConfig(contesto);
 
 		assert.strictEqual(contesto.globalState.get('tarsConfiguration'), undefined);
 		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['No TARS configuration found']);
@@ -173,5 +173,43 @@ suite('Integrazione: configurazione e profilazione', () => {
 		assert.ifError(errore);
 		assert.ok(chiamate.length > 0);
 		assert.ok(chiamate.every((c) => c.profilo.includes('- experience: Beginner')));
+	});
+
+	test('IT-44 (CR-03) Explain Code usa l\'indirizzo, il modello e la chiave di un servizio compatibile salvati dal pannello', async () => {
+		await contesto.globalState.update('userMind', h.PROFILO);
+		configureTarsCommand.configureTars(contesto);
+		await pannelli[0].ricevi({
+			type: 'modelConfig',
+			value: {
+				answers: [
+					{ question: 'LLM', answer: 'modello-prova' },
+					{ question: 'Base URL', answer: 'https://servizio.example/v1' },
+					{ question: 'API Key', answer: 'sk-test-compatibile' },
+				],
+			},
+		});
+		const { chiamate, esito } = await avviaExplainCode();
+
+		assert.strictEqual(await esito, null);
+		assert.ok(chiamate.length > 0);
+		for (const { modello } of chiamate) {
+			assert.strictEqual(modello.clientConfig.baseURL, 'https://servizio.example/v1');
+			assert.strictEqual(modello.model, 'modello-prova');
+			assert.strictEqual(modello.apiKey, 'sk-test-compatibile');
+		}
+	});
+
+	test('IT-45 (CR-03) con una chiave salvata in chiaro Explain Code funziona senza riaprire il pannello e sposta la chiave nell\'archivio protetto', async () => {
+		const { llmName, llmType, apiKey } = h.CONFIGURAZIONE;
+		await contesto.globalState.update('tarsConfiguration', { llmName, llmType, apiKey });
+		await contesto.globalState.update('userMind', h.PROFILO);
+		const { chiamate, esito } = await avviaExplainCode();
+
+		assert.strictEqual(await esito, null);
+		assert.strictEqual(pannelli.length, 0, 'nessun pannello aperto');
+		assert.ok(chiamate.length > 0);
+		assert.ok(chiamate.every((c) => c.modello.apiKey === apiKey));
+		assert.deepStrictEqual(contesto.globalState.get('tarsConfiguration'), { llmName, llmType });
+		assert.strictEqual(await contesto.secrets.get('tarsApiKey'), apiKey);
 	});
 });

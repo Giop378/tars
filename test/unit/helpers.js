@@ -49,11 +49,14 @@ async function catturaConsole(fn) {
 
 /**
  * Contesto finto dell'estensione: globalState è un archivio in memoria con le stesse operazioni
- * usate da TARS (get, update, keys). Si può partire da valori iniziali.
+ * usate da TARS (get, update, keys) e secrets è l'archivio protetto delle chiavi (get, store,
+ * delete). Si può partire da valori iniziali.
  * @param {Object<string, any>} iniziale
+ * @param {Object<string, string>} segretiIniziali
  */
-function creaContestoFinto(iniziale = {}) {
+function creaContestoFinto(iniziale = {}, segretiIniziali = {}) {
 	const dati = new Map(Object.entries(iniziale));
+	const segreti = new Map(Object.entries(segretiIniziali));
 	return {
 		globalState: {
 			get: (chiave, predefinito) => (dati.has(chiave) ? dati.get(chiave) : predefinito),
@@ -65,6 +68,11 @@ function creaContestoFinto(iniziale = {}) {
 				}
 			},
 			keys: () => [...dati.keys()],
+		},
+		secrets: {
+			get: async (chiave) => segreti.get(chiave),
+			store: async (chiave, valore) => { segreti.set(chiave, valore); },
+			delete: async (chiave) => { segreti.delete(chiave); },
 		},
 		subscriptions: [],
 	};

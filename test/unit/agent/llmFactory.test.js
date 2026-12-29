@@ -1,4 +1,4 @@
-// Test di unità di src/agent/llmFactory.js (UT-71 – UT-72, CR-01).
+// Test di unità di src/agent/llmFactory.js (UT-71 – UT-72, UT-84).
 // Il client di OpenAI è creato davvero, ma senza inviare richieste: lo stub di withStructuredOutput
 // restituisce il client stesso, così il test ne legge i parametri.
 const assert = require('assert');
@@ -33,5 +33,23 @@ suite('agent/llmFactory.js', () => {
 
 		await assert.rejects(LLMFactory.createLLM(llmConfig, SCHEMA), /fornitore-assente/);
 		assert.ok(conFormato.notCalled);
+	});
+
+	test('UT-84 (CR-03) con un servizio compatibile restituisce un modello con l\'indirizzo, il nome, la chiave e lo schema richiesti', async () => {
+		const llmConfig = {
+			llmName: 'modello-prova',
+			llmType: 'openai-compatible',
+			apiKey: 'sk-test-compatibile',
+			baseUrl: 'https://servizio.example/v1',
+		};
+
+		const modello = await LLMFactory.createLLM(llmConfig, SCHEMA);
+
+		assert.ok(modello instanceof ChatOpenAI);
+		assert.strictEqual(modello.clientConfig.baseURL, 'https://servizio.example/v1');
+		assert.strictEqual(modello.model, 'modello-prova');
+		assert.strictEqual(modello.apiKey, 'sk-test-compatibile');
+		assert.ok(conFormato.calledOnce);
+		assert.strictEqual(conFormato.firstCall.args[0], SCHEMA);
 	});
 });

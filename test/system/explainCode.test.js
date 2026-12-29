@@ -1,9 +1,9 @@
-// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60).
+// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60, TC_71…TC_73).
 const assert = require('assert');
 const { openai, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare } = require('./stub/stubServizi');
 const {
-	C1, P1, SOMMA, PRODOTTO, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, pausa, attendi, contenuto, prepara,
-	esegui, leggiNotifiche, attendiNotifica, titoliEditor, compilaConfigurazione, compilaProfilo, apriFile, seleziona,
+	C1, C2, P1, SOMMA, PRODOTTO, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, pausa, attendi, contenuto, prepara,
+	esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche, titoliEditor, compilaConfigurazione, compilaProfilo, apriFile, seleziona,
 	leggiDecorazioni, leggiColoriBordi, decorazioniAttese,
 	testoRichiesta, codiceImportato, testiOllama, verificaSpiegazioneCompletata, spiegaEsempio,
 	verificaContestoDocumentale,
@@ -275,17 +275,19 @@ suite('Explain Code', () => {
 		await verificaSpiegazioneCompletata({ notificheIniziali: ['Configuration saved successfully!'] });
 	});
 
-	test('TC_40 dopo una risposta non conforme elabora l\'unità successiva', async () => {
+	test('TC_40 dopo tre risposte non conformi salta l\'unità ed elabora la successiva', async () => {
 		await preparaBase();
-		openai.gestore = (richiesta) => RISPOSTE_OPENAI[openai.richieste.length === 1 ? 'R-OA6' : 'R-OA1'](richiesta);
+		openai.gestore = (richiesta) => RISPOSTE_OPENAI[richiesta.numero <= 3 ? 'R-OA6' : 'R-OA1'](richiesta);
 
 		await esegui('Explain Code');
 
-		assert.strictEqual((await attendiNotifica(/^Error during Agent execution/)).tipo, 'error');
+		const errore = await attendiNotifica(/^Error during Agent execution/);
+		assert.strictEqual(errore.tipo, 'error');
+		assert.ok(errore.testo.includes('lines 1-3'), errore.testo);
 		await attendiNotifica('Task Completed!');
 		assert.strictEqual((await leggiNotifiche()).filter((n) => n.tipo === 'error').length, 1);
-		assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), [SOMMA, PRODOTTO]);
-		assert.deepStrictEqual(await leggiDecorazioni(), decorazioniAttese(['function prodotto(a, b) {'], 2));
+		assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), [SOMMA, SOMMA, SOMMA, PRODOTTO]);
+		assert.deepStrictEqual(await leggiDecorazioni(), decorazioniAttese(['function prodotto(a, b) {'], 4));
 	});
 
 	test('TC_41 notifica un errore del servizio OpenAI senza ripetere la richiesta', async () => {
@@ -323,5 +325,60 @@ suite('Explain Code', () => {
 
 		// Due nuove richieste a gpt-4o e le sole spiegazioni nuove, nessuna di quelle in cache.
 		await verificaSpiegazioneCompletata();
+	});
+
+	test('TC_71 (CR-03) dopo una risposta non conforme ripete la richiesta e completa la spiegazione', async () => {
+		await preparaBase();
+		openai.gestore = (richiesta) => RISPOSTE_OPENAI[richiesta.numero === 1 ? 'R-OA6' : 'R-OA1'](richiesta);
+
+		await esegui('Explain Code');
+
+		await verificaSpiegazioneCompletata({
+			codici: [SOMMA, SOMMA, PRODOTTO],
+			decorazioni: decorazioniAttese(['function somma(a, b) {', 'function prodotto(a, b) {'], 2),
+		});
+	});
+
+	/** Verifica che il comando si sia fermato con una sola notifica di errore, senza finestre né Task Completed!. */
+	async function verificaComandoFermato(scadenza) {
+		const errore = await attendiNotifica(/^Error during Agent execution/, scadenza);
+		await pausa(3000); // tempo per altre notifiche o richieste
+		const notifiche = await leggiNotifiche();
+		assert.deepStrictEqual(notifiche.map((n) => n.tipo), ['info', 'error']);
+		assert.strictEqual(notifiche[0].testo, 'Starting Agent...');
+		return errore.testo;
+	}
+
+	test('TC_72 (CR-03) un errore del servizio ferma il comando; rilanciandolo si chiede solo la spiegazione mancante', async () => {
+		await preparaBase();
+		openai.gestore = (richiesta) => RISPOSTE_OPENAI[richiesta.numero === 2 ? 'R-OA7' : 'R-OA1'](richiesta);
+
+		await esegui('Explain Code');
+
+		const errore = await verificaComandoFermato();
+		assert.ok(errore.includes('Invalid API key (stub)'), errore);
+		assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), [SOMMA, PRODOTTO]);
+		assert.deepStrictEqual(await leggiDecorazioni(), decorazioniAttese(['function somma(a, b) {']));
+
+		await cancellaNotifiche();
+		await esegui('Explain Code');
+
+		await attendiNotifica('Task Completed!');
+		assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), [SOMMA, PRODOTTO, PRODOTTO]);
+		assert.deepStrictEqual(await leggiDecorazioni(), [
+			{ riga: 'function somma(a, b) {', spiegazione: 'Spiegazione di prova 1' },
+			{ riga: 'function prodotto(a, b) {', spiegazione: 'Spiegazione di prova 3' },
+		]);
+	});
+
+	test('TC_73 (CR-03) con un servizio non raggiungibile si ferma alla prima unità', async () => {
+		await preparaBase({ configurazione: { ...C2, indirizzo: 'http://localhost:8792/v1' } });
+
+		await esegui('Explain Code');
+
+		await verificaComandoFermato(60000);
+		assert.deepStrictEqual(testiOllama(), ['somma']);
+		assert.strictEqual(openai.richieste.length, 0);
+		assert.deepStrictEqual(await leggiDecorazioni(), []);
 	});
 });
