@@ -73,9 +73,9 @@ function distributeExplanationAcrossLines(explanation, numberOfLines) {
  * @param {string} matchText - The code snippet text to locate in the document.
  */
 function decorateExplanation(editor, document, element, elementIndex, matchText) {
-    const matchIndices = findLooseMatchIndex(document.getText(), matchText);
+    const matches = findLooseMatches(document.getText(), matchText);
 
-    if (matchIndices.length === 0) {
+    if (matches.length === 0) {
         console.warn("⚠️ Match not found for matchText:");
         console.warn(matchText);
         return [];
@@ -84,12 +84,11 @@ function decorateExplanation(editor, document, element, elementIndex, matchText)
     const explanation = element["description"];
     const allDecorations = [];
 
-    for (const startIndex of matchIndices) {
+    for (const { start: startIndex, end: endIndex } of matches) {
         //if the line has already been decorated skip the iteration
         if (decoratedIndexes.includes(startIndex)) {
             continue;
         }
-        const endIndex = startIndex + matchText.length;
         const startPosition = document.positionAt(startIndex);
         const endPosition = document.positionAt(endIndex);
         const range = new vscode.Range(startPosition, endPosition);
@@ -161,12 +160,18 @@ function compressWhitespace(str) {
         .trim();
 }
 
-function findLooseMatchIndex(documentText, matchText) {
+/**
+ * Finds the code given by the model in the document, ignoring differences in spaces, tabs and line breaks.
+ * Start and end of each occurrence are positions in the document: the text of the model can have different
+ * indentation or line breaks, so its length does not tell where the code ends.
+ * @returns {{start: number, end: number}[]}
+ */
+function findLooseMatches(documentText, matchText) {
     const target = compressWhitespace(matchText);
     const normalizedDoc = compressWhitespace(documentText);
-    const indices = [];
+    const matches = [];
     // an empty text would match at every position without ever advancing
-    if (!target) return indices;
+    if (!target) return matches;
 
     let searchStart = 0;
 
@@ -174,34 +179,41 @@ function findLooseMatchIndex(documentText, matchText) {
         const semanticIndex = normalizedDoc.indexOf(target, searchStart);
         if (semanticIndex === -1) break;
 
-        // Trova la posizione originale nel documentText corrispondente a semanticIndex
-        let docIndex = 0;
-        // Salta gli spazi iniziali, che compressWhitespace elimina con trim()
-        while (docIndex < documentText.length && normalizeChar(documentText[docIndex]) === ' ') {
-            docIndex++;
-        }
-        let normIndex = 0;
-
-        while (docIndex < documentText.length && normIndex < semanticIndex) {
-            const normChar = normalizeChar(documentText[docIndex]);
-            if (normChar === ' ') {
-                while (docIndex < documentText.length && normalizeChar(documentText[docIndex]) === ' ') {
-                    docIndex++;
-                }
-                normIndex++;
-            } else {
-                docIndex++;
-                normIndex++;
-            }
-        }
-
-        indices.push(docIndex);
+        // the last character of the target is not a space (compressWhitespace trims it): the end follows it
+        matches.push({
+            start: originalIndex(documentText, semanticIndex),
+            end: originalIndex(documentText, semanticIndex + target.length - 1) + 1
+        });
 
         // Sposta la ricerca più avanti per trovare il prossimo match
         searchStart = semanticIndex + target.length;
     }
 
-    return indices;
+    return matches;
+}
+
+/** Position in documentText of the character at normalizedIndex in compressWhitespace(documentText). */
+function originalIndex(documentText, normalizedIndex) {
+    let docIndex = 0;
+    // Salta gli spazi iniziali, che compressWhitespace elimina con trim()
+    while (docIndex < documentText.length && normalizeChar(documentText[docIndex]) === ' ') {
+        docIndex++;
+    }
+    let normIndex = 0;
+
+    while (docIndex < documentText.length && normIndex < normalizedIndex) {
+        const normChar = normalizeChar(documentText[docIndex]);
+        if (normChar === ' ') {
+            while (docIndex < documentText.length && normalizeChar(documentText[docIndex]) === ' ') {
+                docIndex++;
+            }
+            normIndex++;
+        } else {
+            docIndex++;
+            normIndex++;
+        }
+    }
+    return docIndex;
 }
 
 let extensionState = {
