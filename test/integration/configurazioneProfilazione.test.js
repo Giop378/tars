@@ -1,9 +1,10 @@
-// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12, IT-44 – IT-45, IT-48 – IT-49).
+// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12, IT-44 – IT-45, IT-48 – IT-49, IT-51 – IT-52).
 // Moduli reali: configureTarsCommand.js e tomCommand.js, con lo stato globale dell'estensione,
 // fino all'uso di configurazione e profilo in explainCodeCommand.js e nell'agente. Sostituiti: la
 // creazione dei pannelli Webview (il test invia i messaggi che il pannello reale invia al
 // salvataggio o alla richiesta dell'elenco dei modelli), il modello OpenAI, la richiesta dell'elenco al
-// servizio, gli embedding di Ollama e le notifiche.
+// servizio, gli embedding di Ollama e le notifiche. Per Ollama (CR-02) sono sostituiti anche il suo modello e
+// la richiesta dei modelli installati.
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -237,5 +238,54 @@ suite('Integrazione: configurazione e profilazione', () => {
 
 		assert.deepStrictEqual(richiesta, { indirizzo: 'https://servizio.example/v1/models', autorizzazione: 'Bearer sk-test-compatibile' });
 		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 1, models: ['modello-prova'] }]);
+	});
+
+	/** Sostituisce la richiesta dei modelli installati in Ollama (GET /api/tags). */
+	const stubModelliOllama = (...models) => sinon.stub(globalThis, 'fetch').callsFake(async () => Response.json({ models }));
+
+	test('IT-51 (CR-02) Explain Code usa indirizzo e modello di Ollama salvati dal pannello, senza chiave, e la chiave precedente è cancellata', async () => {
+		await contesto.globalState.update('tarsConfiguration', { llmName: 'modello-prova', llmType: 'openai-compatible', baseUrl: 'https://servizio.example/v1' });
+		await contesto.secrets.store('tarsApiKey', 'sk-test-compatibile');
+		await contesto.globalState.update('userMind', h.PROFILO);
+		configureTarsCommand.configureTars(contesto);
+		await pannelli[0].ricevi({
+			type: 'modelConfig',
+			value: {
+				answers: [
+					{ question: 'LLM', answer: 'modello-locale' },
+					{ question: 'Base URL', answer: 'http://localhost:11434' },
+					{ question: 'Service', answer: 'Ollama' },
+				],
+			},
+		});
+		const richiesta = stubModelliOllama({ name: 'modello-locale:latest', capabilities: ['completion'] });
+		h.stubEmbedding();
+		const chiamate = h.stubModello(h.spiegaPrimaRiga, { ollama: true });
+		h.osservaDecorazioni(await h.apriFile('spiegato.js'));
+
+		assert.strictEqual(await explainCodeCommand(contesto).then(() => null, (errore) => errore), null);
+		assert.ok(chiamate.length > 0);
+		for (const { modello } of chiamate) {
+			assert.strictEqual(modello.baseUrl, 'http://localhost:11434');
+			assert.strictEqual(modello.model, 'modello-locale');
+		}
+		assert.strictEqual(richiesta.callCount, chiamate.length, 'una verifica prima di ogni richiesta');
+		assert.ok(richiesta.args.every(([indirizzo, opzioni]) => indirizzo === 'http://localhost:11434/api/tags' && !opzioni.headers?.Authorization));
+		assert.strictEqual(await contesto.secrets.get('tarsApiKey'), undefined);
+	});
+
+	test('IT-52 (CR-02) l\'elenco dei modelli chiesto con Ollama arriva da Ollama, senza chiave e senza modelli di embedding e remoti', async () => {
+		const richiesta = stubModelliOllama(
+			{ name: 'modello-locale:latest', capabilities: ['completion'] },
+			{ name: 'modello-embedding:latest', capabilities: ['embedding'] },
+			{ name: 'modello-remoto:latest', remote_host: 'https://ollama.com:443', capabilities: ['completion'] },
+		);
+		configureTarsCommand.configureTars(contesto);
+		await pannelli[0].ricevi({ type: 'listModels', value: { requestId: 1, service: 'Ollama', baseUrl: 'http://localhost:11434' } });
+
+		assert.ok(richiesta.calledOnce);
+		assert.strictEqual(richiesta.firstCall.args[0], 'http://localhost:11434/api/tags');
+		assert.ok(!richiesta.firstCall.args[1].headers?.Authorization);
+		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 1, models: ['modello-locale:latest'] }]);
 	});
 });

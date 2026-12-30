@@ -1,8 +1,10 @@
-// Test di unità di src/commands/configureTarsCommand.js (UT-54 – UT-59, UT-89 – UT-95, UT-104 – UT-105).
+// Test di unità di src/commands/configureTarsCommand.js (UT-54 – UT-59, UT-89 – UT-95, UT-104 – UT-105, UT-120 – UT-126).
 // Il pannello Webview è sostituito da un pannello finto: il salvataggio si simula inviando lo
 // stesso messaggio che invia il pulsante "Save configuration" del pannello reale. Lo stesso vale per
 // "Load models"; la richiesta dell'elenco al servizio è sostituita da uno stub.
+// I controlli del pannello (CR-02) si verificano eseguendo il suo script con un documento finto.
 const assert = require('assert');
+const vm = require('vm');
 const sinon = require('sinon');
 const vscode = require('vscode');
 const {
@@ -19,6 +21,55 @@ const SEGRETO = 'tarsApiKey';
 const COMPATIBILE = { llmName: 'modello-prova', llmType: 'openai-compatible', baseUrl: 'https://servizio.example/v1' };
 
 const messaggioSalvataggio = (risposte) => ({ type: 'modelConfig', value: { answers: risposte } });
+const OLLAMA = { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' };
+const SALVATAGGIO_OLLAMA = messaggioSalvataggio([
+	{ question: 'LLM', answer: 'modello-locale' },
+	{ question: 'Base URL', answer: 'http://localhost:11434' },
+	{ question: 'Service', answer: 'Ollama' },
+]);
+const AVVISO_INDIRIZZO = 'Please insert a valid service address.';
+
+/**
+ * Esegue lo script del pannello con un documento finto che contiene solo gli elementi usati dallo script.
+ * Restituisce gli elementi, i messaggi inviati all'estensione e le funzioni per agire sul pannello.
+ */
+function eseguiPannello(html) {
+	const script = html.split('<script>')[1].split('</script>')[0];
+	const elementi = {};
+	for (const [, id] of html.matchAll(/id="([^"]+)"/g)) {
+		elementi[id] = {
+			id, value: '', textContent: '', hidden: false, disabled: false, placeholder: '', dataset: {}, figli: [],
+			replaceChildren(...figli) { this.figli = figli; },
+		};
+	}
+	const opzioni = [...html.matchAll(/<option value="([^"]*)"(?: data-url="([^"]*)")?/g)]
+		.map(([, value, url]) => ({ value, dataset: { url: url ?? '' } }));
+	elementi.service.value = 'OpenAI';
+	Object.defineProperty(elementi.service, 'selectedOptions', {
+		get: () => [opzioni.find((opzione) => opzione.value === elementi.service.value)],
+	});
+	const errori = Object.values(elementi).filter((elemento) => elemento.id.endsWith('Error'));
+	const inviati = [];
+	const contesto = vm.createContext({
+		document: { getElementById: (id) => elementi[id], querySelectorAll: (selettore) => (selettore === '.error' ? errori : []) },
+		window: { addEventListener() {} },
+		// come postMessage, copia il messaggio: così è confrontabile con gli oggetti dei test
+		acquireVsCodeApi: () => ({ postMessage: (messaggio) => inviati.push(JSON.parse(JSON.stringify(messaggio))) }),
+		Option: function Option(testo, valore) { this.text = testo; this.value = valore; },
+		URL,
+	});
+	vm.runInContext(script, contesto);
+	const esegui = (funzione) => vm.runInContext(`${funzione}()`, contesto);
+	return {
+		elementi,
+		inviati,
+		esegui,
+		scegli(servizio) {
+			elementi.service.value = servizio;
+			esegui('showService');
+		},
+	};
+}
 
 suite('commands/configureTarsCommand.js', () => {
 	let informazione;
@@ -104,7 +155,7 @@ suite('commands/configureTarsCommand.js', () => {
 		]);
 	});
 
-	test('UT-89 (CR-03) il pannello offre OpenAI, i servizi dell\'elenco con i rispettivi indirizzi e Other', () => {
+	test('UT-89 (CR-03, CR-02) il pannello offre OpenAI, i servizi dell\'elenco e Ollama con i rispettivi indirizzi e Other', () => {
 		const pannelli = stubPannelli(sinon, vscode);
 
 		configureTars(creaContestoFinto());
@@ -117,6 +168,7 @@ suite('commands/configureTarsCommand.js', () => {
 			['Groq', 'https://api.groq.com/openai/v1'],
 			['Mistral', 'https://api.mistral.ai/v1'],
 			['OpenRouter', 'https://openrouter.ai/api/v1'],
+			['Ollama', 'http://localhost:11434'],
 			['Other', ''],
 		]);
 	});
@@ -215,5 +267,119 @@ suite('commands/configureTarsCommand.js', () => {
 		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 1, error: 'the service did not answer' }]);
 		assert.deepStrictEqual(contesto.globalState.keys(), []);
 		assert.strictEqual(await contesto.secrets.get(SEGRETO), undefined);
+	});
+
+	test('UT-120 (CR-02) con Ollama salva modello, tipo e indirizzo senza chiave e cancella quella salvata in precedenza', async () => {
+		const pannelli = stubPannelli(sinon, vscode);
+		const contesto = creaContestoFinto({ tarsConfiguration: COMPATIBILE }, { [SEGRETO]: 'sk-test-compatibile' });
+		configureTars(contesto);
+
+		await pannelli[0].ricevi(SALVATAGGIO_OLLAMA);
+
+		assert.deepStrictEqual(contesto.globalState.get('tarsConfiguration'), OLLAMA);
+		assert.strictEqual(await contesto.secrets.get(SEGRETO), undefined);
+		assert.ok(informazione.calledOnceWithExactly('Configuration saved!'));
+	});
+
+	test('UT-121 (CR-02) nel pannello, con Ollama l\'indirizzo è già compilato e la chiave è nascosta e non controllata', () => {
+		const pannelli = stubPannelli(sinon, vscode);
+		configureTars(creaContestoFinto());
+		const pannello = eseguiPannello(pannelli[0].webview.html);
+
+		pannello.scegli('Ollama');
+		pannello.elementi.modelName.value = 'modello-locale';
+		pannello.esegui('submitConfig');
+
+		assert.strictEqual(pannello.elementi.baseUrl.value, 'http://localhost:11434');
+		assert.strictEqual(pannello.elementi.compatibleFields.hidden, false);
+		assert.strictEqual(pannello.elementi.apiKeyFields.hidden, true);
+		assert.strictEqual(pannello.elementi.apiKeyError.textContent, '');
+		assert.deepStrictEqual(pannello.inviati, [SALVATAGGIO_OLLAMA]);
+
+		pannello.scegli('OpenAI');
+		assert.strictEqual(pannello.elementi.apiKeyFields.hidden, false, 'per gli altri servizi la chiave torna visibile');
+	});
+
+	test('UT-122 (CR-02) nel pannello, con Ollama sono rifiutati indirizzi vuoti, non validi o di un altro computer e il nome vuoto', () => {
+		const pannelli = stubPannelli(sinon, vscode);
+		configureTars(creaContestoFinto());
+		const pannello = eseguiPannello(pannelli[0].webview.html);
+		const salva = (servizio, indirizzo, modello = 'modello-locale', chiave = '') => {
+			pannello.scegli(servizio);
+			Object.assign(pannello.elementi.baseUrl, { value: indirizzo });
+			Object.assign(pannello.elementi.modelName, { value: modello });
+			Object.assign(pannello.elementi.apiKey, { value: chiave });
+			pannello.inviati.length = 0;
+			pannello.esegui('submitConfig');
+			return pannello.inviati.length === 1;
+		};
+
+		for (const indirizzo of ['', 'indirizzo-non-valido', 'http://ollama.example:11434', 'https://ollama.example', 'ftp://localhost:11434']) {
+			assert.strictEqual(salva('Ollama', indirizzo), false, `${indirizzo} non deve essere salvato`);
+			assert.strictEqual(pannello.elementi.baseUrlError.textContent, AVVISO_INDIRIZZO);
+		}
+		assert.strictEqual(salva('Ollama', 'http://localhost:11434', ''), false);
+		assert.strictEqual(pannello.elementi.modelNameError.textContent, 'Please insert the model name.');
+
+		for (const indirizzo of ['http://localhost:11434', 'https://localhost:11434', 'http://127.0.0.1:11434', 'http://[::1]:11434']) {
+			assert.strictEqual(salva('Ollama', indirizzo), true, `${indirizzo} deve essere salvato`);
+		}
+
+		// per un servizio compatibile il controllo non cambia
+		assert.strictEqual(salva('Other', 'https://servizio.example/v1', 'modello-prova', 'sk-test-compatibile'), true);
+		assert.deepStrictEqual(pannello.inviati, [messaggioSalvataggio([
+			{ question: 'LLM', answer: 'modello-prova' },
+			{ question: 'Base URL', answer: 'https://servizio.example/v1' },
+			{ question: 'API Key', answer: 'sk-test-compatibile' },
+		])]);
+		assert.strictEqual(salva('Other', 'https://servizio.example/v1', 'modello-prova'), false);
+		assert.strictEqual(pannello.elementi.apiKeyError.textContent, 'Please insert your API Key.');
+	});
+
+	test('UT-123 (CR-02) showConfig per Ollama mostra modello, tipo e indirizzo, senza la riga della chiave', async () => {
+		await showConfig(creaContestoFinto({ tarsConfiguration: OLLAMA }, { [SEGRETO]: 'sk-rimasta' }));
+
+		assert.ok(informazione.calledOnceWithExactly('- LLM: modello-locale\n- Type: ollama\n- Base URL: http://localhost:11434'));
+	});
+
+	test('UT-124 (CR-02) la configurazione di Ollama è letta senza chiave e senza errori', async () => {
+		const contesto = creaContestoFinto({ tarsConfiguration: OLLAMA });
+		const lettura = sinon.spy(contesto.secrets, 'get');
+
+		assert.deepStrictEqual(await getConfiguration(contesto), OLLAMA);
+		assert.ok(lettura.notCalled, 'l\'archivio protetto non è letto');
+	});
+
+	test('UT-125 (CR-02) con Ollama l\'elenco è chiesto senza chiave al nuovo fornitore e nulla è salvato', async () => {
+		const elenco = sinon.stub(LLMFactory, 'listModels').resolves(['modello-locale:latest']);
+		const pannelli = stubPannelli(sinon, vscode);
+		const contesto = creaContestoFinto();
+		configureTars(contesto);
+		const pannello = eseguiPannello(pannelli[0].webview.html);
+
+		pannello.scegli('Ollama');
+		pannello.esegui('loadModels');
+		assert.strictEqual(pannello.elementi.apiKeyError.textContent, '', 'la chiave non è controllata');
+		assert.deepStrictEqual(pannello.inviati, [{ type: 'listModels', value: { requestId: 2, service: 'Ollama', baseUrl: 'http://localhost:11434' } }]);
+
+		await pannelli[0].ricevi(pannello.inviati[0]);
+
+		assert.deepStrictEqual(elenco.args, [[{ llmType: 'ollama', baseUrl: 'http://localhost:11434' }]]);
+		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 2, models: ['modello-locale:latest'] }]);
+		assert.deepStrictEqual(contesto.globalState.keys(), []);
+		assert.ok(informazione.notCalled);
+	});
+
+	test('UT-126 (CR-02) tornando da Ollama a OpenAI l\'indirizzo non resta nella configurazione', async () => {
+		const pannelli = stubPannelli(sinon, vscode);
+		const contesto = creaContestoFinto({ tarsConfiguration: OLLAMA });
+		configureTars(contesto);
+
+		await pannelli[0].ricevi(messaggioSalvataggio([
+			{ question: 'LLM', answer: 'gpt-4o' },
+			{ question: 'OpenAI API Key', answer: 'sk-test' },
+		]));
+
+		assert.deepStrictEqual(await getConfiguration(contesto), { llmName: 'gpt-4o', llmType: 'openai', apiKey: 'sk-test' });
 	});
 });
