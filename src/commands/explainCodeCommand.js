@@ -127,7 +127,12 @@ async function explainCodeCommand(context) {
 				continue;
 			}
 			outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
-			storeExplanation(construct.sourceCode, userMindString, llmConfig, outputList);
+			// Saved only if every part is in the code, with the same comparison used below, done before "No exp"
+			// is changed: otherwise the construct would never be requested again
+			const constructText = withSingleSpaces(document.getText(construct.range));
+			if (outputList.every((element) => constructText.includes(withSingleSpaces(element["text"])))) {
+				storeExplanation(construct.sourceCode, userMindString, llmConfig, outputList);
+			}
 		}
 
 
@@ -173,6 +178,11 @@ async function explainCodeCommand(context) {
 		}
 	}
 	return true;
+}
+
+/** Text with every sequence of spaces and line breaks replaced by one space, to compare code. */
+function withSingleSpaces(text) {
+	return String(text ?? "").replace(/\s+/g, ' ').trim();
 }
 
 module.exports = { explainCodeCommand };
