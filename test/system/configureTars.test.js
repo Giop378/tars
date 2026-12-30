@@ -1,11 +1,11 @@
-// Test di sistema del comando Configure Tars (TC_01…TC_06, TC_61…TC_69, TC_74…TC_79).
+// Test di sistema del comando Configure Tars (TC_01…TC_06, TC_61…TC_69, TC_74…TC_79, TC_80…TC_88, TC_99).
 const assert = require('assert');
 const { By } = require('vscode-extension-tester');
-const { openai, compatibile, RISPOSTE_OPENAI } = require('./stub/stubServizi');
+const { openai, compatibile, ollama, RISPOSTE_OPENAI } = require('./stub/stubServizi');
 const {
-	C1, C2, P1, driver, pausa, prepara, esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche, titoliEditor,
+	C1, C2, C3, INDIRIZZO_OLLAMA, P1, driver, pausa, prepara, esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche, titoliEditor,
 	chiudiEditor, nelPannello, premi, scegliServizio, compilaCampi,
-	compilaConfigurazione, apriFile, verificaSpiegazioneCompletata,
+	compilaConfigurazione, apriFile, verificaSpiegazioneCompletata, richiesteOllama,
 } = require('./helpers');
 
 const AVVISO_CHIAVE_OPENAI = 'Please insert your OpenAI API Key.';
@@ -98,6 +98,9 @@ function verificaRichiestaElenco(servizio, chiave) {
 	assert.strictEqual(servizio.richieste[0].intestazioni.authorization, `Bearer ${chiave}`);
 	servizio.ripristina();
 }
+
+/** Oracolo "spiegazione completata con Ollama" (CR-02), con il modello dato. */
+const verificaOllama = (modello = C3.modello) => verificaSpiegazioneCompletata({ servizio: ollama, modello });
 
 /** Oracolo comune a TC_61, TC_62 e TC_76: Explain Code usa il servizio compatibile configurato con C2. */
 async function verificaServizioCompatibile() {
@@ -323,4 +326,96 @@ suite('Configure Tars', () => {
 
 		await verificaServizioCompatibile();
 	});
+
+	test('TC_80 (CR-02) salva Ollama, con l\'indirizzo già compilato e senza chiave, usato poi da Explain Code', async () => {
+		await prepara({ configurazione: null, profilo: P1 });
+
+		await esegui('Configure Tars');
+		await nelPannello(async (pannello) => {
+			await scegliServizio(pannello, 'Ollama');
+			assert.strictEqual(await (await pannello.findWebElement(By.id('baseUrl'))).getAttribute('value'), INDIRIZZO_OLLAMA);
+			assert.strictEqual(await (await pannello.findWebElement(By.id('apiKey'))).isDisplayed(), false, 'campo della chiave visibile');
+		});
+		await compilaConfigurazione(C3);
+		await spiegaDopoSalvataggio();
+
+		await verificaOllama();
+	});
+
+	test('TC_81 (CR-02) Ollama sostituisce il servizio compatibile e la chiave non è più mostrata', async () => {
+		await prepara({ configurazione: C2, profilo: P1 });
+
+		await configuraESpiega(C3);
+
+		await verificaOllama();
+		await cancellaNotifiche();
+		await esegui('Show Tars Config');
+		const { testo } = await attendiNotifica(/LLM/);
+		assert.ok(!testo.includes('API Key'), testo);
+	});
+
+	test('TC_82 (CR-02) OpenAI sostituisce Ollama', async () => {
+		await prepara({ configurazione: C3, profilo: P1 });
+
+		await configuraESpiega(C1);
+
+		await verificaSpiegazioneCompletata({ modello: 'gpt-4o' });
+		verificaChiave('sk-test-tars');
+		assert.deepStrictEqual([...richiesteOllama('/api/tags'), ...richiesteOllama('/api/chat')], []);
+	});
+
+	test('TC_83 (CR-02) con Ollama e l\'indirizzo vuoto avvisa e non salva', () =>
+		verificaDatiNonValidi({ ...C3, indirizzo: '' }, AVVISO_INDIRIZZO));
+
+	test('TC_84 (CR-02) con Ollama e un indirizzo http verso un altro computer avvisa e non salva', () =>
+		verificaDatiNonValidi({ ...C3, indirizzo: 'http://ollama.example:11434' }, AVVISO_INDIRIZZO));
+
+	test('TC_85 (CR-02) con Ollama e un testo che non è un indirizzo avvisa e non salva', () =>
+		verificaDatiNonValidi({ ...C3, indirizzo: 'indirizzo-non-valido' }, AVVISO_INDIRIZZO));
+
+	test('TC_86 (CR-02) con Ollama e il modello vuoto avvisa e non salva', () =>
+		verificaDatiNonValidi({ ...C3, modello: '' }, 'Please insert the model name.'));
+
+	test('TC_87 (CR-02) il modello di Ollama si sceglie dall\'elenco, senza quelli di embedding e remoti', async () => {
+		await prepara({ configurazione: null, profilo: P1 });
+
+		await esegui('Configure Tars');
+		await nelPannello(async (pannello) => {
+			await scegliServizio(pannello, 'Ollama');
+			await caricaModelli(pannello, ['modello-locale:latest']);
+			await scegliModello(pannello, 'modello-locale:latest');
+			assert.deepStrictEqual(ollama.richieste.map(({ metodo, percorso }) => [metodo, percorso]), [['GET', '/api/tags']]);
+			assert.strictEqual(ollama.richieste[0].intestazioni.authorization, undefined);
+			assert.strictEqual(openai.richieste.length, 0);
+			ollama.ripristina();
+			await premi(pannello, 'Save configuration');
+		});
+		await spiegaDopoSalvataggio();
+
+		await verificaOllama('modello-locale:latest');
+	});
+
+	test('TC_88 (CR-02) se Ollama non risponde alla richiesta dell\'elenco, il nome del modello si può scrivere', async () => {
+		await prepara({ configurazione: null });
+
+		await esegui('Configure Tars');
+		await nelPannello(async (pannello) => {
+			await compilaCampi(pannello, { servizio: 'Ollama', indirizzo: 'http://localhost:11435' });
+			await premi(pannello, 'Load models');
+			const motivo = await testoPannello(pannello, 'modelsError');
+			assert.ok(motivo.includes('Model list not available'), motivo);
+			assert.deepStrictEqual(await modelliVisibili(pannello), []);
+			await compilaCampi(pannello, { modello: C3.modello });
+			await premi(pannello, 'Save configuration');
+		});
+		await attendiNotifica('Configuration saved!');
+		await esegui('Show Tars Config');
+
+		const { testo } = await attendiNotifica(/LLM/);
+		assert.ok(testo.includes('- LLM: modello-locale') && testo.includes('- Base URL: http://localhost:11435'), testo);
+		assert.strictEqual(richiesteOllama('/api/tags').length, 0);
+	});
+
+	test('TC_99 (CR-02) con Ollama e un indirizzo https verso un altro computer avvisa e non salva', () =>
+		verificaDatiNonValidi({ ...C3, indirizzo: 'https://ollama.example' }, AVVISO_INDIRIZZO));
 });

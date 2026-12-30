@@ -1,12 +1,12 @@
-// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60, TC_71…TC_73).
+// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60, TC_71…TC_73, TC_90…TC_98).
 const assert = require('assert');
-const { openai, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare } = require('./stub/stubServizi');
+const { openai, compatibile, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare, gestoreOllama } = require('./stub/stubServizi');
 const {
-	C1, C2, P1, SOMMA, PRODOTTO, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, pausa, attendi, contenuto, prepara,
+	C1, C2, C3, P1, SOMMA, PRODOTTO, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, pausa, attendi, contenuto, prepara,
 	esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche, titoliEditor, compilaConfigurazione, compilaProfilo, apriFile, seleziona,
 	leggiDecorazioni, leggiColoriBordi, decorazioniAttese,
 	testoRichiesta, codiceImportato, testiOllama, verificaSpiegazioneCompletata, spiegaEsempio,
-	verificaContestoDocumentale,
+	verificaContestoDocumentale, richiesteOllama,
 } = require('./helpers');
 
 /** Stato Base, con le variazioni date, e file aperto nell'editor. */
@@ -390,5 +390,138 @@ suite('Explain Code', () => {
 		assert.deepStrictEqual(testiOllama(), ['somma']);
 		assert.strictEqual(openai.richieste.length, 0);
 		assert.deepStrictEqual(await leggiDecorazioni(), []);
+	});
+
+	// CR-02: stato Base-OL, cioè lo stato Base con C3 (Ollama) al posto di C1.
+	const preparaBaseOllama = (variazioni = {}) => preparaBase({ configurazione: C3, ...variazioni });
+	const verificaOllama = (atteso = {}) => verificaSpiegazioneCompletata({ servizio: ollama, modello: C3.modello, ...atteso });
+	const percorsiOllama = () => ollama.richieste.map((r) => r.percorso);
+
+	test('TC_90 (CR-02) con Ollama non raggiungibile si ferma prima di inviare il codice', async () => {
+		await preparaBaseOllama({ configurazione: { ...C3, indirizzo: 'http://localhost:11435' } });
+
+		await esegui('Explain Code');
+
+		const errore = await verificaComandoFermato();
+		assert.ok(errore.includes('Ollama is not reachable at http://localhost:11435. Start Ollama and try again'), errore);
+		assert.deepStrictEqual(testiOllama(), ['somma']);
+		assert.deepStrictEqual(percorsiOllama(), ['/api/embed']);
+		assert.strictEqual(openai.richieste.length, 0);
+		assert.deepStrictEqual(await leggiDecorazioni(), []);
+	});
+
+	/** TC_91 e TC_92: il modello configurato non è installato o non è utilizzabile. */
+	async function verificaModelloRifiutato(modello, messaggio) {
+		await preparaBaseOllama({ configurazione: { ...C3, modello } });
+
+		await esegui('Explain Code');
+
+		const errore = await verificaComandoFermato();
+		assert.ok(errore.includes(messaggio), errore);
+		assert.deepStrictEqual(testiOllama(), ['somma']);
+		assert.deepStrictEqual(percorsiOllama(), ['/api/embed', '/api/tags'], 'nessuna spiegazione e nessun modello scaricato');
+		assert.strictEqual(openai.richieste.length + compatibile.richieste.length, 0);
+		assert.deepStrictEqual(await leggiDecorazioni(), []);
+	}
+
+	test('TC_91 (CR-02) con un modello non installato si ferma e indica come installarlo', () => verificaModelloRifiutato(
+		'modello-assente', 'The model modello-assente is not installed in Ollama. Run "ollama pull modello-assente" and try again'));
+
+	test('TC_92 (CR-02) con un modello di embedding si ferma e chiede di sceglierne un altro', () => verificaModelloRifiutato(
+		'modello-embedding', 'The model modello-embedding cannot be used for explanations. Choose another model'));
+
+	test('TC_93 (CR-02) dopo tre risposte non conformi di Ollama salta l\'unità ed elabora la successiva', async () => {
+		await preparaBaseOllama();
+		ollama.gestore = gestoreOllama({ chat: (n) => (n <= 3 ? 'R-OC2' : 'R-OC1') });
+
+		await esegui('Explain Code');
+
+		const errore = await attendiNotifica(/^Error during Agent execution/);
+		assert.ok(errore.testo.includes('lines 1-3'), errore.testo);
+		await attendiNotifica('Task Completed!');
+		assert.strictEqual((await leggiNotifiche()).filter((n) => n.tipo === 'error').length, 1);
+		assert.deepStrictEqual(richiesteOllama('/api/chat').map(codiceDaSpiegare), [SOMMA, SOMMA, SOMMA, PRODOTTO]);
+		assert.deepStrictEqual(percorsiOllama().filter((p) => p !== '/api/embed'),
+			['/api/tags', '/api/chat', '/api/tags', '/api/chat', '/api/tags', '/api/chat', '/api/tags', '/api/chat']);
+		assert.deepStrictEqual(await leggiDecorazioni(), decorazioniAttese(['function prodotto(a, b) {'], 4));
+	});
+
+	test('TC_94 (CR-02) dopo una risposta non conforme di Ollama ripete la richiesta e completa la spiegazione', async () => {
+		await preparaBaseOllama();
+		ollama.gestore = gestoreOllama({ chat: (n) => (n === 1 ? 'R-OC2' : 'R-OC1') });
+
+		await esegui('Explain Code');
+
+		await verificaOllama({
+			codici: [SOMMA, SOMMA, PRODOTTO],
+			decorazioni: decorazioniAttese(['function somma(a, b) {', 'function prodotto(a, b) {'], 2),
+		});
+	});
+
+	test('TC_95 (CR-02) un\'unità con una parte non trovata non è salvata; rilanciando il comando è l\'unica richiesta', async () => {
+		await preparaBaseOllama();
+		ollama.gestore = gestoreOllama({ chat: (n) => (n === 1 ? 'R-OC3' : 'R-OC1') });
+
+		await esegui('Explain Code');
+
+		await attendiNotifica('Task Completed!');
+		const avvisi = (await leggiNotifiche()).map((n) => n.testo).filter((t) => t.includes('No match found'));
+		assert.strictEqual(avvisi.length, 1);
+		assert.ok(avvisi[0].includes('testo assente'), avvisi[0]);
+		assert.deepStrictEqual(await leggiDecorazioni(), [
+			{ riga: 'function somma(a, b) {', spiegazione: 'Spiegazione di prova 1.1' },
+			{ riga: 'function prodotto(a, b) {', spiegazione: 'Spiegazione di prova 2' },
+		]);
+
+		await cancellaNotifiche();
+		await esegui('Explain Code');
+
+		await attendiNotifica('Task Completed!');
+		assert.ok(!(await leggiNotifiche()).some((n) => n.testo.includes('No match found')));
+		assert.deepStrictEqual(richiesteOllama('/api/chat').map(codiceDaSpiegare), [SOMMA, PRODOTTO, SOMMA]);
+		assert.deepStrictEqual(await leggiDecorazioni(), [
+			{ riga: 'function somma(a, b) {', spiegazione: 'Spiegazione di prova 3' },
+			{ riga: 'function prodotto(a, b) {', spiegazione: 'Spiegazione di prova 2' },
+		]);
+	});
+
+	test('TC_96 (CR-02) con rientri diversi decora tutte e sole le righe di ogni funzione', async () => {
+		await preparaBaseOllama();
+		ollama.gestore = gestoreOllama({ chat: () => 'R-OC4' });
+
+		await esegui('Explain Code');
+
+		await attendiNotifica('Task Completed!');
+		const decorazioni = await leggiDecorazioni();
+		assert.deepStrictEqual(decorazioni.map((d) => d.riga),
+			['function somma(a, b) {', '  return a + b;', '}', 'function prodotto(a, b) {', '  return a * b;', '}']);
+		const spiegazione = (parti) => parti.map((d) => d.spiegazione).filter(Boolean).join(' ');
+		assert.strictEqual(spiegazione(decorazioni.slice(0, 3)), 'Spiegazione di prova 1');
+		assert.strictEqual(spiegazione(decorazioni.slice(3)), 'Spiegazione di prova 2');
+		assert.ok(!(await leggiNotifiche()).some((n) => n.testo.includes('No match found')));
+	});
+
+	test('TC_97 (CR-02) non riusa le spiegazioni salvate con lo stesso nome di modello ma un altro servizio', async () => {
+		await preparaBase({ configurazione: { ...C2, modello: C3.modello } });
+		compatibile.gestore = RISPOSTE_OPENAI['R-OA2'];
+		await esegui('Explain Code');
+		await attendiNotifica('Task Completed!');
+		await preparaBaseOllama({ conservaCache: true }); // ricarica la finestra e configura C3
+
+		await esegui('Explain Code');
+
+		await verificaOllama();
+	});
+
+	test('TC_98 (CR-02) riusa le spiegazioni di Ollama salvate in una sessione precedente, senza richieste a Ollama', async () => {
+		await preparaBaseOllama();
+		await esegui('Explain Code');
+		await verificaOllama();
+		await preparaBaseOllama({ conservaCache: true });
+		ollama.gestore = gestoreOllama({ chat: () => 'R-OC3' });
+
+		await esegui('Explain Code');
+
+		await verificaOllama({ codici: [] });
 	});
 });

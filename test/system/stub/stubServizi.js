@@ -2,7 +2,8 @@
 // - OpenAI: POST /v1/chat/completions e GET /v1/models (elenco dei modelli, CR-03), raggiunto
 //   dall'estensione tramite OPENAI_BASE_URL.
 // - Servizio compatibile con l'API di OpenAI (CR-03): stesse richieste, su un'altra porta; cambia l'elenco.
-// - Ollama: POST /api/embed su localhost:11434 (indirizzo fisso nel codice), usato solo per gli embedding.
+// - Ollama: POST /api/embed su localhost:11434 (indirizzo fisso nel codice) per gli embedding; dalla CR-02 anche
+//   GET /api/tags (modelli installati) e POST /api/chat (spiegazioni), quando è il modello configurato.
 const { ServerStub } = require('./serverStub');
 
 const PORTA_OPENAI = 8790;
@@ -35,7 +36,25 @@ function rispostaOllama(corpo) {
 	};
 }
 
-/** Codice da spiegare contenuto in una richiesta a OpenAI (ultima sezione del prompt di agent.js). */
+/**
+ * Risposta di Ollama a una richiesta di spiegazione. La libreria chiede la risposta in streaming: arriva una
+ * riga JSON per parte, qui una sola, già completa. Con un elenco di parti il contenuto è il JSON dello schema.
+ */
+function rispostaChatOllama(richiesta, parti) {
+	const contenuto = typeof parti === 'string' ? parti : JSON.stringify({ results: parti });
+	const riga = {
+		model: richiesta.corpo?.model ?? 'stub',
+		created_at: '2026-12-30T00:00:00Z',
+		message: { role: 'assistant', content: contenuto },
+		done: true,
+		done_reason: 'stop',
+		prompt_eval_count: 0,
+		eval_count: 0,
+	};
+	return { status: 200, body: `${JSON.stringify(riga)}\n` };
+}
+
+/** Codice da spiegare contenuto in una richiesta a OpenAI o a Ollama (ultima sezione del prompt di agent.js). */
 function codiceDaSpiegare(richiesta) {
 	const testo = richiesta.corpo.messages.at(-1).content;
 	return testo.split('## Source code That you will describe:')[1].split('## Documentation Context:')[0].trim();
@@ -93,6 +112,23 @@ const RISPOSTE_OLLAMA = {
 	'R-OL2': () => ({ status: 200, body: {} }),
 	/** Errore del servizio, ripetuto dal client prima di segnalarlo. */
 	'R-OL3': () => ({ status: 500, body: { error: 'errore interno (stub)' } }),
+	// Risposte della CR-02 (Post-Modification Test Specification, sezione 3.2). N è il numero della
+	// richiesta di spiegazione (POST /api/chat) ricevuta dallo stub nel test.
+	/** Modelli installati: uno utilizzabile, uno di embedding e uno remoto. */
+	'R-OT1': () => ({ status: 200, body: { models: MODELLI_OLLAMA } }),
+	/** Una parte: la prima riga non vuota, con `Spiegazione di prova N`. */
+	'R-OC1': (r, n) => rispostaChatOllama(r, [{ text: righe(r)[0], description: `Spiegazione di prova ${n}` }]),
+	/** Non conforme: il contenuto non è JSON. */
+	'R-OC2': (r) => rispostaChatOllama(r, 'risposta non valida'),
+	/** Due parti: la prima riga non vuota e un testo che non compare nel documento. */
+	'R-OC3': (r, n) => rispostaChatOllama(r, [
+		{ text: righe(r)[0], description: `Spiegazione di prova ${n}.1` },
+		{ text: 'testo assente', description: `Spiegazione di prova ${n}.2` },
+	]),
+	/** Una parte: tutto il codice ricevuto, con il rientro portato da due a quattro spazi. */
+	'R-OC4': (r, n) => rispostaChatOllama(r, [
+		{ text: codiceDaSpiegare(r).replace(/^ {2}/gm, '    '), description: `Spiegazione di prova ${n}` },
+	]),
 };
 
 const nonTrovato = { status: 404, body: { error: 'percorso non gestito dallo stub' } };
@@ -102,6 +138,12 @@ const MODELLI_OPENAI = [{ id: 'gpt-6-luna' }, { id: 'gpt-4o' }];
 const MODELLI_COMPATIBILE = [
 	{ id: 'modello-prova' },
 	{ id: 'modello-audio', capabilities: { function_calling: false } },
+];
+
+const MODELLI_OLLAMA = [
+	{ name: 'modello-locale:latest', model: 'modello-locale:latest', capabilities: ['completion', 'tools'] },
+	{ name: 'modello-embedding:latest', model: 'modello-embedding:latest', capabilities: ['embedding'] },
+	{ name: 'modello-remoto:latest', model: 'modello-remoto:latest', remote_host: 'https://ollama.com:443', capabilities: ['completion'] },
 ];
 
 const rispostaPredefinita = (modelli) => (r) => {
@@ -116,12 +158,31 @@ const openai = new ServerStub('OpenAI', PORTA_OPENAI, rispostaPredefinita(MODELL
 
 const compatibile = new ServerStub('servizio compatibile', PORTA_COMPATIBILE, rispostaPredefinita(MODELLI_COMPATIBILE));
 
-const ollama = new ServerStub('Ollama', PORTA_OLLAMA, (r) =>
-	r.percorso === '/api/embed'
-		? RISPOSTE_OLLAMA['R-OL1'](r)
-		: nonTrovato);
+/** Numero della richiesta di spiegazione a Ollama, contando solo quelle a /api/chat. */
+const numeroChat = (r) => ollama.richieste.filter((x) => x.percorso === '/api/chat' && x.numero <= r.numero).length;
+
+/**
+ * Gestore dello stub di Ollama: `embed` è la risposta del recupero, `chat(n)` quella della richiesta di
+ * spiegazione numero n. I modelli installati sono sempre quelli di R-OT1.
+ * @param {{embed?: string, chat?: (n: number) => string}} risposte
+ */
+function gestoreOllama({ embed = 'R-OL1', chat = () => 'R-OC1' } = {}) {
+	return (r) => {
+		switch (r.percorso) {
+			case '/api/embed': return RISPOSTE_OLLAMA[embed](r);
+			case '/api/tags': return RISPOSTE_OLLAMA['R-OT1'](r);
+			case '/api/chat': {
+				const n = numeroChat(r);
+				return RISPOSTE_OLLAMA[chat(n)](r, n);
+			}
+			default: return nonTrovato;
+		}
+	};
+}
+
+const ollama = new ServerStub('Ollama', PORTA_OLLAMA, gestoreOllama());
 
 module.exports = {
-	openai, compatibile, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare,
+	openai, compatibile, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare, gestoreOllama,
 	PORTA_OPENAI, PORTA_COMPATIBILE, PORTA_OLLAMA, OPENAI_BASE_URL,
 };
