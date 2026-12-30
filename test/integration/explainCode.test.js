@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-54).
+// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-55).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -576,5 +576,19 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		await explainCodeCommand(contesto);
 
 		assert.strictEqual(chiamate.length, richieste, 'nessuna nuova richiesta');
+	});
+
+	test('IT-55 (CR-02, TI-35) se il testo del modello ha rientri diversi ogni unità è decorata su tutte e sole le sue righe', async () => {
+		// per totaleCarrello il modello riporta tutto il codice, con otto spazi al posto di ogni tabulazione
+		h.stubModello((codice) => (codice === UNITA[1].codice
+			? { results: [{ text: codice.replace(/\t/g, '        '), description: 'Calcola il totale scontato' }] }
+			: h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		const righeAttese = [1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17];
+		assert.deepStrictEqual(decorazioni.visibili().map((d) => d.riga), righeAttese);
+		assert.strictEqual(h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found')).length, 0);
 	});
 });

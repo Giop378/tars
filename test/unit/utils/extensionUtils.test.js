@@ -1,4 +1,4 @@
-// Test di unità di src/utils/extensionUtils.js (UT-11 – UT-21).
+// Test di unità di src/utils/extensionUtils.js (UT-11 – UT-21, UT-127 – UT-131).
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -167,5 +167,47 @@ suite('utils/extensionUtils.js', () => {
 		const decorazioni = decorateExplanation(creaEditorFinto(), documento, { text: 'bar();', description: 'Chiama bar' }, 1, 'bar();');
 
 		assert.deepStrictEqual(decorazioni.map((d) => d.range.start.line), [3]);
+	});
+
+	/** Righe su cui decorateExplanation mostra la spiegazione del testo dato. */
+	async function righeDecorate(documentoTesto, testoModello) {
+		intercettaDecorazioni();
+		const documento = await apriDocumento(documentoTesto);
+		const decorazioni = decorateExplanation(creaEditorFinto(), documento, { text: testoModello, description: 'Spiega il blocco' }, 1, testoModello);
+		return decorazioni.map((d) => d.range.start.line);
+	}
+
+	test('UT-127 (CR-02, TI-35) con rientri più lunghi di quelli del documento decora tutte e sole le righe del blocco', async () => {
+		const righe = await righeDecorate('function f() {\n  a();\n}\n\nfunction g() {\n  b();\n}', 'function f() {\n          a();\n}');
+
+		assert.deepStrictEqual(righe, [0, 1, 2]);
+	});
+
+	test('UT-128 (CR-02, TI-35) con rientri più corti di quelli del documento decora tutte le righe del blocco', async () => {
+		const righe = await righeDecorate('if (ok) {\n          fai();\n}\nx();', 'if (ok) {\nfai();\n}');
+
+		assert.deepStrictEqual(righe, [0, 1, 2]);
+	});
+
+	test('UT-129 (CR-02, TI-35) in un documento con fine riga CRLF decora tutte e sole le righe del blocco', async () => {
+		const righe = await righeDecorate('if (ok) {\r\n  a();\r\n  b();\r\n}\r\nx();', 'if (ok) {\n  a();\n  b();\n}');
+
+		assert.deepStrictEqual(righe, [0, 1, 2, 3]);
+	});
+
+	test('UT-130 (CR-02, TI-35) con un a capo finale in più nel testo del modello non decora la riga successiva', async () => {
+		const righe = await righeDecorate('a();\nb();\n\nc();', 'a();\nb();\n');
+
+		assert.deepStrictEqual(righe, [0, 1]);
+	});
+
+	test('UT-131 (CR-02, TI-35) con rientri diversi registra la posizione iniziale del blocco e non lo decora di nuovo', async () => {
+		intercettaDecorazioni();
+		const documento = await apriDocumento('\nfunction f() {\n  a();\n}');
+		const elemento = { text: 'function f() {\n      a();\n}', description: 'Definisce f' };
+
+		assert.strictEqual(decorateExplanation(creaEditorFinto(), documento, elemento, 1, elemento.text).length, 3);
+		assert.deepStrictEqual(decoratedIndexes, [1]);
+		assert.deepStrictEqual(decorateExplanation(creaEditorFinto(), documento, elemento, 1, elemento.text), []);
 	});
 });
