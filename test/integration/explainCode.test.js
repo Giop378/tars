@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-43, IT-50).
+// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-54).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -536,5 +536,45 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 
 		assert.deepStrictEqual(chiamate.slice(richieste).map((c) => c.codice), [UNITA[0].codice]);
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+	});
+
+	test('IT-53 (CR-02, TI-34) un\'unità con una parte che non compare nel codice è decorata ma non salvata in cache e, rilanciando il comando, è l\'unica richiesta', async () => {
+		const chiamate = h.stubModello((codice, n) => (n === 0
+			? { results: [...h.spiegaPrimaRiga(codice).results, { text: 'codice inesistente', description: 'Parte non trovata' }] }
+			: h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese(), 'le parti trovate sono decorate');
+		const nonTrovate = h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found'));
+		assert.strictEqual(nonTrovate.length, 1);
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length - 1, 'l\'unità non è salvata');
+		const richieste = chiamate.length;
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(chiamate.slice(richieste).map((c) => c.codice), [UNITA[0].codice]);
+	});
+
+	test('IT-54 (CR-02, TI-34) una risposta con spazi e a capo diversi dal codice o con una parte No exp è salvata in cache', async () => {
+		const chiamate = h.stubModello((codice) => {
+			const primaRiga = codice.split('\n')[0];
+			return {
+				results: [
+					{ text: `  ${primaRiga.trim().replace(/ /g, '   ')}\n`, description: `Spiegazione di ${primaRiga.trim()}` },
+					{ text: primaRiga, description: 'No exp' },
+				],
+			};
+		});
+		await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length);
+		const richieste = chiamate.length;
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, richieste, 'nessuna nuova richiesta');
 	});
 });
