@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-55).
+// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-56).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -590,5 +590,23 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		const righeAttese = [1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17];
 		assert.deepStrictEqual(decorazioni.visibili().map((d) => d.riga), righeAttese);
 		assert.strictEqual(h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found')).length, 0);
+	});
+
+	test('IT-56 (CR-02) con Ollama non raggiungibile compare una sola notifica, nessuna richiesta di spiegazione parte e nulla è salvato', async () => {
+		await contesto.globalState.update('tarsConfiguration', { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' });
+		const verifica = sinon.stub(globalThis, 'fetch').rejects(new TypeError('fetch failed'));
+		const chiamate = h.stubModello(h.spiegaPrimaRiga, { ollama: true });
+		const decorazioni = await apriSpiegato();
+
+		const esito = await explainCodeCommand(contesto).then((completato) => completato, (errore) => errore);
+
+		assert.strictEqual(esito, false, 'il comando si ferma senza eccezioni');
+		assert.strictEqual(chiamate.length, 0);
+		assert.ok(verifica.calledOnce, 'nessun\'altra unità elaborata');
+		const errori = h.testiNotifiche(notifiche.errore);
+		assert.strictEqual(errori.length, 1);
+		assert.ok(errori[0].includes('Ollama is not reachable at http://localhost:11434. Start Ollama and try again'));
+		assert.deepStrictEqual(decorazioni.visibili(), []);
+		assert.deepStrictEqual(h.leggiCache(), {});
 	});
 });
