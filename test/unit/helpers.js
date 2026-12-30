@@ -49,11 +49,14 @@ async function catturaConsole(fn) {
 
 /**
  * Contesto finto dell'estensione: globalState è un archivio in memoria con le stesse operazioni
- * usate da TARS (get, update, keys). Si può partire da valori iniziali.
+ * usate da TARS (get, update, keys) e secrets è l'archivio protetto delle chiavi (get, store,
+ * delete). Si può partire da valori iniziali.
  * @param {Object<string, any>} iniziale
+ * @param {Object<string, string>} segretiIniziali
  */
-function creaContestoFinto(iniziale = {}) {
+function creaContestoFinto(iniziale = {}, segretiIniziali = {}) {
 	const dati = new Map(Object.entries(iniziale));
+	const segreti = new Map(Object.entries(segretiIniziali));
 	return {
 		globalState: {
 			get: (chiave, predefinito) => (dati.has(chiave) ? dati.get(chiave) : predefinito),
@@ -66,14 +69,19 @@ function creaContestoFinto(iniziale = {}) {
 			},
 			keys: () => [...dati.keys()],
 		},
+		secrets: {
+			get: async (chiave) => segreti.get(chiave),
+			store: async (chiave, valore) => { segreti.set(chiave, valore); },
+			delete: async (chiave) => { segreti.delete(chiave); },
+		},
 		subscriptions: [],
 	};
 }
 
 /**
  * Sostituisce la creazione dei pannelli Webview: ogni pannello finto conserva gli argomenti di
- * creazione, l'HTML impostato e la funzione che riceve i messaggi (ricevi), così il test può
- * simulare il pulsante di salvataggio inviando lo stesso messaggio del pannello reale.
+ * creazione, l'HTML impostato, la funzione che riceve i messaggi (ricevi), così il test può simulare
+ * i pulsanti inviando gli stessi messaggi del pannello reale, e i messaggi inviati al pannello (inviati).
  * @param {import('sinon')} sinon
  * @param {typeof import('vscode')} vscode
  * @returns {Array<object>} pannelli creati
@@ -84,11 +92,16 @@ function stubPannelli(sinon, vscode) {
 		const pannello = {
 			argomenti,
 			ricevi: undefined,
+			inviati: [],
 			webview: {
 				html: '',
 				onDidReceiveMessage(funzione) {
 					pannello.ricevi = funzione;
 					return { dispose() {} };
+				},
+				async postMessage(messaggio) {
+					pannello.inviati.push(messaggio);
+					return true;
 				},
 			},
 			dispose() {},

@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-39).
+// IT-34, IT-36 – IT-43, IT-50).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -36,6 +36,8 @@ const decorazioniAttese = () => UNITA
 		colore: (i + 1) % 2 === 0 ? GIALLO : VIOLA,
 	}))
 	.sort((a, b) => a.riga - b.riga);
+
+const rispostaNonConforme = () => new OutputParserException('Failed to parse. Text: "risposta non conforme"');
 
 const senzaDocumento = (decorazioni) => decorazioni.map(({ riga, testo, colore }) => ({ riga, testo, colore }));
 
@@ -307,16 +309,18 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.ifError(eccezione);
 	});
 
-	test('IT-25 una risposta non conforme al formato su un\'unità è notificata e le unità successive sono comunque elaborate', async () => {
-		const chiamate = h.stubModello((codice, n) => (n === 0
-			? new OutputParserException('Failed to parse. Text: "risposta non conforme"')
-			: h.spiegaPrimaRiga(codice)));
+	test('IT-25 un\'unità con la risposta sempre non conforme al formato riceve tre richieste, è saltata con una notifica e le altre sono spiegate', async () => {
+		const chiamate = h.stubModello((codice, n) => (n < 3 ? rispostaNonConforme() : h.spiegaPrimaRiga(codice)));
 		const decorazioni = await apriSpiegato();
 
 		await explainCodeCommand(contesto);
 
-		assert.ok(h.testiNotifiche(notifiche.errore)[0].startsWith('Error during Agent execution'));
-		assert.strictEqual(chiamate.length, UNITA.length, 'le unità successive sono inviate al modello');
+		const errori = h.testiNotifiche(notifiche.errore);
+		assert.strictEqual(errori.length, 1);
+		assert.ok(errori[0].startsWith('Error during Agent execution'));
+		assert.ok(errori[0].includes('lines 2-2'), 'la notifica indica le righe dell\'unità saltata');
+		const [saltata, ...altre] = UNITA.map((u) => u.codice);
+		assert.deepStrictEqual(chiamate.map((c) => c.codice), [saltata, saltata, saltata, ...altre]);
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()).map((d) => d.riga), [3, 11, 12, 17]);
 	});
 
@@ -462,5 +466,75 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.strictEqual(chiamate.length, 2 * UNITA.length, 'nessuna nuova richiesta con il modello precedente');
 		assert.strictEqual(decorazioni.visibili().length, UNITA.length);
 		assert.ok(decorazioni.visibili().every((d) => d.testo === 'Primo modello'));
+	});
+
+	test('IT-40 (CR-03) se dopo una risposta non conforme la successiva è valida, tutte le unità sono spiegate senza notifiche di errore', async () => {
+		const chiamate = h.stubModello((codice, n) => (n === 0 ? rispostaNonConforme() : h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+
+		assert.strictEqual(await explainCodeCommand(contesto), true);
+
+		assert.strictEqual(chiamate.length, UNITA.length + 1);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+		assert.strictEqual(notifiche.errore.callCount, 0);
+	});
+
+	test('IT-41 (CR-03) un\'unità saltata non è salvata in cache e, rilanciando il comando, è l\'unica richiesta', async () => {
+		const chiamate = h.stubModello((codice, n) => (n < 3 ? rispostaNonConforme() : h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+		await explainCodeCommand(contesto);
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length - 1);
+		const richieste = chiamate.length;
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(chiamate.slice(richieste).map((c) => c.codice), [UNITA[0].codice]);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+	});
+
+	test('IT-42 (CR-03) dopo un errore del servizio sulla seconda unità non partono altre richieste e la prima spiegazione resta nell\'editor e in cache', async () => {
+		const chiamate = h.stubModello((codice, n) => (n === 1 ? new Error('Invalid API key (stub)') : h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+
+		assert.strictEqual(await explainCodeCommand(contesto), false);
+
+		assert.deepStrictEqual(chiamate.map((c) => c.codice), UNITA.slice(0, 2).map((u) => u.codice));
+		const errori = h.testiNotifiche(notifiche.errore);
+		assert.strictEqual(errori.length, 1);
+		assert.ok(errori[0].includes('Invalid API key (stub)'));
+		assert.deepStrictEqual(decorazioni.visibili().map((d) => d.riga), [UNITA[0].riga]);
+		assert.deepStrictEqual(Object.values(h.leggiCache()), [h.spiegaPrimaRiga(UNITA[0].codice).results]);
+	});
+
+	test('IT-43 (CR-03) dopo il cambio di indirizzo, a parità di modello, le spiegazioni sono richieste di nuovo', async () => {
+		const servizio = { llmName: 'modello-prova', llmType: 'openai-compatible', baseUrl: 'https://uno.example/v1' };
+		await contesto.globalState.update('tarsConfiguration', servizio);
+		await contesto.secrets.store('tarsApiKey', 'sk-test-compatibile');
+		const chiamate = h.stubModello();
+		await apriSpiegato();
+		await explainCodeCommand(contesto);
+		await contesto.globalState.update('tarsConfiguration', { ...servizio, baseUrl: 'https://due.example/v1' });
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, 2 * UNITA.length);
+		assert.deepStrictEqual(chiamate.slice(UNITA.length).map((c) => c.codice), UNITA.map((u) => u.codice));
+		assert.ok(chiamate.slice(UNITA.length).every((c) => c.modello.clientConfig.baseURL === 'https://due.example/v1'));
+	});
+
+	test('IT-50 (CR-03) un\'unità con un elenco di spiegazioni vuoto è saltata con una notifica e, rilanciando il comando, è l\'unica richiesta', async () => {
+		const chiamate = h.stubModello((codice, n) => (n < 3 ? { results: [] } : h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+		await explainCodeCommand(contesto);
+		const errori = h.testiNotifiche(notifiche.errore);
+		assert.strictEqual(errori.length, 1);
+		assert.ok(errori[0].includes('lines 2-2'), 'la notifica indica le righe dell\'unità saltata');
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length - 1);
+		const richieste = chiamate.length;
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(chiamate.slice(richieste).map((c) => c.codice), [UNITA[0].codice]);
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
 	});
 });

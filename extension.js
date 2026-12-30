@@ -16,8 +16,9 @@ function activate(context) {
 		{
 			name: 'tars.explain-code', callback: async () => {
 				if (!vscode.window.activeTextEditor) return;
-				await explainCodeCommand(context);
-				vscode.window.showInformationMessage("Task Completed!");
+				if (await explainCodeCommand(context)) {
+					vscode.window.showInformationMessage("Task Completed!");
+				}
 			}
 		},
 		{ name: 'tars.flush', callback: () => flushUserMind(context) },

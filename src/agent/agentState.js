@@ -17,6 +17,7 @@ const agentState = Annotation.Root({
 // Model providers: the same values are saved in the TARS configuration.
 class LLMType {
     static OPENAI = "openai";
+    static OPENAI_COMPATIBLE = "openai-compatible";
 }
 
 

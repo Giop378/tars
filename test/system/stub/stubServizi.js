@@ -1,9 +1,12 @@
 // Server stub dei servizi esterni usati da TARS nei test di sistema.
-// - OpenAI: POST /v1/chat/completions, raggiunto dall'estensione tramite OPENAI_BASE_URL.
+// - OpenAI: POST /v1/chat/completions e GET /v1/models (elenco dei modelli, CR-03), raggiunto
+//   dall'estensione tramite OPENAI_BASE_URL.
+// - Servizio compatibile con l'API di OpenAI (CR-03): stesse richieste, su un'altra porta; cambia l'elenco.
 // - Ollama: POST /api/embed su localhost:11434 (indirizzo fisso nel codice), usato solo per gli embedding.
 const { ServerStub } = require('./serverStub');
 
 const PORTA_OPENAI = 8790;
+const PORTA_COMPATIBILE = 8791;
 const PORTA_OLLAMA = 11434;
 const OPENAI_BASE_URL = `http://localhost:${PORTA_OPENAI}/v1`;
 
@@ -61,19 +64,18 @@ function rispostaConParti(richiesta, parti) {
 }
 
 // Risposte R-OA1…R-OA7 e R-OL1…R-OL3 della Pre-Modification Test Specification (sezione 2.1).
-// N è il numero della richiesta nel test: lo stub la registra prima di rispondere.
-const numero = () => openai.richieste.length;
+// N è il numero della richiesta ricevuta dallo stub nel test.
 const RISPOSTE_OPENAI = {
 	/** Una parte: la prima riga non vuota, con `Spiegazione di prova N`. */
-	'R-OA1': (r) => rispostaConParti(r, [{ text: righe(r)[0], description: `Spiegazione di prova ${numero()}` }]),
+	'R-OA1': (r) => rispostaConParti(r, [{ text: righe(r)[0], description: `Spiegazione di prova ${r.numero}` }]),
 	/** Due parti: le prime due righe non vuote, con `Spiegazione di prova N.1` e `N.2`. */
 	'R-OA2': (r) => rispostaConParti(r, righe(r).slice(0, 2)
-		.map((text, i) => ({ text, description: `Spiegazione di prova ${numero()}.${i + 1}` }))),
+		.map((text, i) => ({ text, description: `Spiegazione di prova ${r.numero}.${i + 1}` }))),
 	/** Nessuna parte. */
 	'R-OA3': (r) => rispostaConParti(r, []),
 	/** Una parte con un testo assente dal documento. */
 	'R-OA4': (r) => rispostaConParti(r, [
-		{ text: 'const testoAssente = 42;', description: `Spiegazione di prova ${numero()}` }]),
+		{ text: 'const testoAssente = 42;', description: `Spiegazione di prova ${r.numero}` }]),
 	/** Una parte giudicata banale. */
 	'R-OA5': (r) => rispostaConParti(r, [{ text: righe(r)[0], description: 'No exp' }]),
 	/** Non conforme: messaggio con contenuto vuoto (un JSON troncato sarebbe richiesto di nuovo dalla libreria). */
@@ -95,10 +97,24 @@ const RISPOSTE_OLLAMA = {
 
 const nonTrovato = { status: 404, body: { error: 'percorso non gestito dallo stub' } };
 
-const openai = new ServerStub('OpenAI', PORTA_OPENAI, (r) =>
-	r.percorso === '/v1/chat/completions'
-		? RISPOSTE_OPENAI['R-OA1'](r)
-		: nonTrovato);
+// Elenchi dei modelli della Post-Modification Test Specification (sezione 3.2).
+const MODELLI_OPENAI = [{ id: 'gpt-6-luna' }, { id: 'gpt-4o' }];
+const MODELLI_COMPATIBILE = [
+	{ id: 'modello-prova' },
+	{ id: 'modello-audio', capabilities: { function_calling: false } },
+];
+
+const rispostaPredefinita = (modelli) => (r) => {
+	switch (r.percorso) {
+		case '/v1/chat/completions': return RISPOSTE_OPENAI['R-OA1'](r);
+		case '/v1/models': return { status: 200, body: { object: 'list', data: modelli } };
+		default: return nonTrovato;
+	}
+};
+
+const openai = new ServerStub('OpenAI', PORTA_OPENAI, rispostaPredefinita(MODELLI_OPENAI));
+
+const compatibile = new ServerStub('servizio compatibile', PORTA_COMPATIBILE, rispostaPredefinita(MODELLI_COMPATIBILE));
 
 const ollama = new ServerStub('Ollama', PORTA_OLLAMA, (r) =>
 	r.percorso === '/api/embed'
@@ -106,6 +122,6 @@ const ollama = new ServerStub('Ollama', PORTA_OLLAMA, (r) =>
 		: nonTrovato);
 
 module.exports = {
-	openai, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare,
-	PORTA_OPENAI, PORTA_OLLAMA, OPENAI_BASE_URL,
+	openai, compatibile, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare,
+	PORTA_OPENAI, PORTA_COMPATIBILE, PORTA_OLLAMA, OPENAI_BASE_URL,
 };

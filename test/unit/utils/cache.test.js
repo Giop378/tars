@@ -1,4 +1,4 @@
-// Test di unità di src/utils/cache.js (UT-01 – UT-05, UT-76 – UT-81).
+// Test di unità di src/utils/cache.js (UT-01 – UT-05, UT-76 – UT-81, UT-96 – UT-97).
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -134,5 +134,23 @@ suite('utils/cache.js', () => {
 
 		assert.strictEqual(cache.getCachedExplanation('codice X', 'C', GPT_4O), undefined);
 		assert.strictEqual(cache.getCachedExplanation('codice A', 'BC', GPT_4O), undefined);
+	});
+
+	test('UT-96 (CR-03) a parità di modello la spiegazione ottenuta da un indirizzo non è restituita per un altro', () => {
+		const servizio = { llmName: 'modello-prova', llmType: 'openai-compatible', apiKey: 'sk-test', baseUrl: 'https://uno.example/v1' };
+		cache.storeExplanation('codice', PROFILO, servizio, SPIEGAZIONE);
+
+		assert.strictEqual(cache.getCachedExplanation('codice', PROFILO, { ...servizio, baseUrl: 'https://due.example/v1' }), undefined);
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, servizio), SPIEGAZIONE);
+	});
+
+	test('UT-97 (CR-03) una spiegazione di OpenAI salvata prima della CR-03 è riusata', () => {
+		// Dalla CR-01 la chiave è l'hash di codice, profilo, tipo e nome del modello.
+		const chiaveCr01 = crypto.createHash('sha256').update(JSON.stringify(['codice', PROFILO, 'openai', 'gpt-4o'])).digest('hex');
+		fs.writeFileSync(FILE_CACHE, JSON.stringify({ [chiaveCr01]: SPIEGAZIONE }), 'utf-8');
+
+		cache = ricaricaModulo('utils/cache.js');
+
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, { ...GPT_4O, baseUrl: undefined }), SPIEGAZIONE);
 	});
 });

@@ -55,8 +55,10 @@ Open the **Command Palette** (`F1`, `Ctrl+Shift+P`, or `Cmd+Shift+P`) and run th
 
 You will be prompted to provide the following information:
 
-1. **Model configuration**: Choose the model the **model name** in the dropdown menu.
-2. **API Key**: Provide your **OpenAI API key** when prompted.
+1. **Service**: Choose **OpenAI** or a service compatible with its API (Google Gemini, Groq, Mistral, OpenRouter, or *Other*).
+2. **Service address**: Only for the services other than OpenAI. It is already filled in for the listed ones.
+3. **API Key**: Provide the **API key** of the chosen service. It is stored in the protected storage of VS Code.
+4. **Model**: Press **Load models** to choose among the models currently offered by the service, or type the **model name**. The list may include models that are not suitable for TARS (e.g. audio models).
 
 > 💡 You can rerun `Configure Tars` at any time to change these settings.
 
@@ -129,6 +131,9 @@ MIT © 2025 — Created by [Leopoldo Todisco](https://github.com/leotodisco)
 Il bundle `dist/extension.js` non è versionato: si genera con `npm run compile`, da eseguire prima
 di avviare l'estensione con F5 (`npm test` e `npm run test:system` compilano da soli).
 
+F5 usa la configurazione **Run Extension**, senza debugger. Per usare i breakpoint scegliere **Debug Extension**:
+con il debugger, però, VS Code può bloccare le richieste ai servizi reali (https).
+
 **Comandi**
 
 | Azione | Comando |
@@ -140,11 +145,12 @@ di avviare l'estensione con F5 (`npm test` e `npm run test:system` compilano da 
 | Copertura (report in `coverage/`) | `npx vscode-test --coverage` |
 | Test di sistema (ExTester) | `npm run test:system` |
 
-I test di sistema avviano due server stub al posto dei servizi esterni: OpenAI (indirizzo passato
-all'estensione con `OPENAI_BASE_URL`) e Ollama (porta 11434). **Ollama deve essere chiuso** durante
-i test di sistema: se la porta è occupata il comando si ferma. Non servono chiavi API reali.
+I test di sistema avviano tre server stub al posto dei servizi esterni: OpenAI (indirizzo passato
+all'estensione con `OPENAI_BASE_URL`), un servizio compatibile con la sua API (porta 8791) e Ollama
+(porta 11434). **Ollama deve essere chiuso** durante i test di sistema: se la porta è occupata il
+comando si ferma. Non servono chiavi API reali.
 
-I test di sistema durano circa 15 minuti e comandano VS Code dall'esterno. La sua finestra deve restare in
+I test di sistema durano circa 17 minuti e comandano VS Code dall'esterno. La sua finestra deve restare in
 primo piano: nel frattempo non usare il computer. In alternativa, per non mostrarla e continuare a lavorare:
 `npm run test:system -- --hidden_window`.
 

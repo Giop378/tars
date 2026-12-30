@@ -1,18 +1,24 @@
 // Funzioni di supporto condivise dai test di sistema.
 // I test comandano VS Code dall'esterno con ExTester, come farebbe l'utente: palette dei comandi,
 // pannelli Webview, notifiche ed editor. Stati e file di prova sono quelli della
-// Pre-Modification Test Specification (sezione 2.1).
+// Pre-Modification Test Specification (sezione 2.1); C2 della Post-Modification Test Specification.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { VSBrowser, Workbench, WebView, EditorView, TextEditor, ModalDialog, By } = require('vscode-extension-tester');
-const { openai, ollama, codiceDaSpiegare } = require('./stub/stubServizi');
+const { openai, compatibile, ollama, codiceDaSpiegare, PORTA_COMPATIBILE } = require('./stub/stubServizi');
 
 const ATTESA = 15000;
 
 // Stati di riferimento.
-const C1 = { modello: 'GPT-4o', chiave: 'sk-test-tars' };
+const C1 = { modello: 'gpt-4o', chiave: 'sk-test-tars' };
+const C2 = {
+	servizio: 'Other',
+	indirizzo: `http://localhost:${PORTA_COMPATIBILE}/v1`,
+	modello: 'modello-prova',
+	chiave: 'sk-test-compatibile',
+};
 const DOMANDE = {
 	esperienza: 'What is your programming experience level?',
 	ruolo: 'What is your current role?',
@@ -210,14 +216,34 @@ async function nelPannello(azione) {
 const premi = async (pannello, testo) =>
 	(await pannello.findWebElement(By.xpath(`//button[normalize-space()="${testo}"]`))).click();
 
-/** Compila il pannello di Configure Tars, già aperto, e preme Save configuration. */
-const compilaConfigurazione = ({ modello, chiave }) => nelPannello(async (pannello) => {
+/** Sceglie un servizio nel pannello di Configure Tars. */
+const scegliServizio = async (pannello, servizio) =>
+	(await pannello.findWebElement(By.xpath(`//select[@id="service"]/option[.="${servizio}"]`))).click();
+
+/**
+ * Compila i campi dati nel pannello di Configure Tars. Senza `servizio` resta quello selezionato;
+ * l'indirizzo sostituisce quello già compilato.
+ */
+async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave }) {
+	if (servizio) {
+		await scegliServizio(pannello, servizio);
+	}
+	if (indirizzo !== undefined) {
+		const campo = await pannello.findWebElement(By.id('baseUrl'));
+		await campo.clear();
+		await campo.sendKeys(indirizzo);
+	}
 	if (modello) {
-		await (await pannello.findWebElement(By.xpath(`//select[@id="llmName"]/option[.="${modello}"]`))).click();
+		await (await pannello.findWebElement(By.id('modelName'))).sendKeys(modello);
 	}
 	if (chiave) {
 		await (await pannello.findWebElement(By.id('apiKey'))).sendKeys(chiave);
 	}
+}
+
+/** Compila il pannello di Configure Tars, già aperto, e preme Save configuration. */
+const compilaConfigurazione = (dati) => nelPannello(async (pannello) => {
+	await compilaCampi(pannello, dati);
 	await premi(pannello, 'Save configuration');
 });
 
@@ -312,6 +338,7 @@ async function prepara({
 	await chiudiEditor();
 	await cancellaNotifiche();
 	openai.ripristina();
+	compatibile.ripristina();
 	ollama.ripristina();
 }
 
@@ -392,24 +419,27 @@ const testiOllama = () => ollama.richieste.flatMap(({ corpo }) => corpo.input);
  * Oracolo comune "spiegazione completata" (sezione 2.2 della specifica): notifiche, richieste ai due
  * servizi e decorazioni. I valori predefiniti sono quelli di esempio.js nello stato Base, con R-OA1 e R-OL1.
  * @param {object} atteso
+ * @param {object} [atteso.servizio] stub che riceve le richieste; l'altro non deve riceverne
  * @param {string} [atteso.modello]
  * @param {object} [atteso.profilo] risposte presenti nelle richieste
  * @param {string[]} [atteso.notificheIniziali] notifiche che precedono Starting Agent...
- * @param {string[]} [atteso.codici] codice da spiegare di ogni richiesta a OpenAI
+ * @param {string[]} [atteso.codici] codice da spiegare di ogni richiesta al servizio
  * @param {string[]} [atteso.recuperi] testo di ogni richiesta di recupero a Ollama
  * @param {{riga: string, spiegazione: string}[]} [atteso.decorazioni]
  * @param {number} [atteso.scadenza] attesa massima di Task Completed!
  */
 async function verificaSpiegazioneCompletata({
-	modello = 'gpt-4o', profilo = P1, notificheIniziali = [], codici = [SOMMA, PRODOTTO],
+	servizio = openai, modello = 'gpt-4o', profilo = P1, notificheIniziali = [], codici = [SOMMA, PRODOTTO],
 	recuperi = ['somma', 'prodotto'], decorazioni = DECORAZIONI_ESEMPIO, scadenza,
 } = {}) {
 	await attendiNotifica('Task Completed!', scadenza);
 	const notifiche = await leggiNotifiche();
 	assert.deepStrictEqual(notifiche.map((n) => n.testo), [...notificheIniziali, 'Starting Agent...', 'Task Completed!']);
 
-	assert.deepStrictEqual(openai.richieste.map(codiceDaSpiegare), codici);
-	for (const richiesta of openai.richieste) {
+	assert.deepStrictEqual(servizio.richieste.map(codiceDaSpiegare), codici);
+	const altro = servizio === openai ? compatibile : openai;
+	assert.strictEqual(altro.richieste.length, 0, `Richieste inattese allo stub ${altro.nome}`);
+	for (const richiesta of servizio.richieste) {
 		assert.strictEqual(richiesta.corpo.model, modello);
 		for (const [campo, risposta] of Object.entries(profilo)) {
 			const voce = `- ${VOCI_PROFILO[campo]}: ${risposta}`;
@@ -469,13 +499,13 @@ function verificaContestoDocumentale(presente) {
 }
 
 module.exports = {
-	C1, P1, P2, DOMANDE, MARCATORE, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, DURATA_CON_TENTATIVI,
+	C1, C2, P1, P2, DOMANDE, MARCATORE, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, DURATA_CON_TENTATIVI,
 	SOMMA, PRODOTTO, DECORAZIONI_ESEMPIO,
 	driver, pausa, attendi,
 	creaCartelleDiLavoro, eliminaCartelleDiLavoro, contenuto,
 	esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche,
 	titoliEditor, chiudiEditor, nelPannello, premi,
-	compilaConfigurazione, selezionaRisposte, compilaProfilo, riepilogoProfilo,
+	premi, scegliServizio, compilaCampi, compilaConfigurazione, selezionaRisposte, compilaProfilo, riepilogoProfilo,
 	prepara, apriFile, seleziona, leggiDecorazioni, leggiColoriBordi, decorazioniAttese,
 	testoRichiesta, codiceImportato, testiOllama, verificaSpiegazioneCompletata, spiegaEsempio,
 	attendiTentativi, verificaContestoDocumentale, verificaArchivioConExplainCode,

@@ -1,5 +1,5 @@
 // Server stub HTTP generico per i test di sistema.
-// Registra ogni richiesta ricevuta (metodo, percorso, intestazioni, corpo JSON) e risponde
+// Registra ogni richiesta ricevuta (numero, da 1, metodo, percorso, intestazioni, corpo JSON) e risponde
 // con il gestore impostato dal test; senza gestore usa quello predefinito del servizio.
 const http = require('http');
 
@@ -60,7 +60,8 @@ class ServerStub {
 			} catch {
 				corpo = dati;
 			}
-			const richiesta = { metodo: req.method, percorso: req.url, intestazioni: req.headers, corpo };
+			const numero = this.richieste.length + 1;
+			const richiesta = { numero, metodo: req.method, percorso: req.url, intestazioni: req.headers, corpo };
 			this.richieste.push(richiesta);
 			const { status, body } = this.gestore(richiesta);
 			res.writeHead(status, { 'Content-Type': 'application/json' });

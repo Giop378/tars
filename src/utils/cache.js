@@ -9,13 +9,17 @@ const explanationCache = new Map();
 
 /**
  * Computes the cache key of an explanation. The same code can have different explanations,
- * depending on the user profile and on the model (provider and name) that generates them.
+ * depending on the user profile and on the model (provider, name and service address) that generates them.
+ * The address is used only if present, so that the explanations already saved with OpenAI are still valid.
  * @param {string} sourceCode
  * @param {string} userProfile
- * @param {{llmName: string, llmType: string}} llmConfig
+ * @param {{llmName: string, llmType: string, baseUrl?: string}} llmConfig
  */
 function getKey(sourceCode, userProfile, llmConfig) {
     const parts = [sourceCode, userProfile, llmConfig.llmType, llmConfig.llmName];
+    if (llmConfig.baseUrl) {
+        parts.push(llmConfig.baseUrl);
+    }
     return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 

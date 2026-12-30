@@ -1,4 +1,4 @@
-// Test di integrazione del flusso di attivazione dell'estensione (IT-29 – IT-33).
+// Test di integrazione del flusso di attivazione dell'estensione (IT-29 – IT-33, IT-46 – IT-47).
 // Modulo reale: extension.js caricato dai sorgenti, con tutti i moduli che importa. La registrazione
 // dei comandi in VS Code è sostituita da uno stub che conserva i gestori: nell'istanza dei test
 // l'estensione installata da dist/ registra già gli stessi comandi, e i test devono misurare la
@@ -64,7 +64,7 @@ suite('Integrazione: attivazione dell\'estensione', () => {
 			value: { answers: [{ question: 'LLM', answer: 'gpt-4o' }, { question: 'OpenAI API Key', answer: 'sk-test-comando' }] },
 		});
 		notifiche.info.resetHistory();
-		esegui('tars.show-tars-config');
+		await esegui('tars.show-tars-config');
 		assert.ok(h.testiNotifiche(notifiche.info)[0].includes('- LLM: gpt-4o'));
 		await esegui('tars.flush-tars-config');
 		assert.strictEqual(contesto.globalState.get('tarsConfiguration'), undefined);
@@ -144,5 +144,30 @@ suite('Integrazione: attivazione dell\'estensione', () => {
 		assert.strictEqual(chiamate.length, 0);
 		assert.strictEqual(query.callCount, 0);
 		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), []);
+	});
+
+	/** Attiva l'estensione ed esegue il comando Explain Code su spiegato.js con il modello indicato. */
+	async function spiegaCon(risponditore) {
+		await contesto.globalState.update('tarsConfiguration', h.CONFIGURAZIONE);
+		await contesto.globalState.update('userMind', h.PROFILO);
+		h.stubEmbedding();
+		h.stubModello(risponditore);
+		h.osservaDecorazioni(await h.apriFile('spiegato.js'));
+		estensione.activate(contesto);
+		await esegui('tars.explain-code');
+	}
+
+	test('IT-46 (CR-03) dopo un errore del servizio il comando Explain Code non mostra Task Completed!', async () => {
+		await spiegaCon(() => new Error('Invalid API key (stub)'));
+
+		assert.strictEqual(notifiche.errore.callCount, 1);
+		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['Starting Agent...']);
+	});
+
+	test('IT-47 (CR-03) se è stata saltata solo un\'unità il comando Explain Code mostra Task Completed!', async () => {
+		await spiegaCon((codice, n) => (n < 3 ? undefined : h.spiegaPrimaRiga(codice)));
+
+		assert.strictEqual(notifiche.errore.callCount, 1);
+		assert.deepStrictEqual(h.testiNotifiche(notifiche.info), ['Starting Agent...', 'Task Completed!']);
 	});
 });
