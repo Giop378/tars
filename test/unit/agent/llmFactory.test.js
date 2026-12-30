@@ -1,10 +1,11 @@
-// Test di unità di src/agent/llmFactory.js (UT-71 – UT-72, UT-84, UT-103).
+// Test di unità di src/agent/llmFactory.js (UT-71 – UT-72, UT-84, UT-103, UT-118 – UT-119).
 // Il client di OpenAI è creato davvero, ma senza inviare richieste: lo stub di withStructuredOutput
 // restituisce il client stesso, così il test ne legge i parametri.
 // La richiesta dell'elenco dei modelli è sostituita da uno stub di fetch.
 const assert = require('assert');
 const sinon = require('sinon');
 const { ChatOpenAI } = require('@langchain/openai');
+const { ChatOllama } = require('@langchain/ollama');
 const { z } = require('zod');
 const { LLMFactory } = require('../../../src/agent/llmFactory');
 
@@ -65,5 +66,29 @@ suite('agent/llmFactory.js', () => {
 		assert.strictEqual(richiesta.firstCall.args[0], 'https://servizio.example/v1/models');
 		await assert.rejects(LLMFactory.listModels({ llmType: 'fornitore-assente', apiKey: 'sk-test' }), /fornitore-assente/);
 		assert.ok(richiesta.calledOnce);
+	});
+
+	test('UT-118 (CR-02) con il fornitore Ollama restituisce un modello con l\'indirizzo, il nome e lo schema richiesti', async () => {
+		const conFormatoOllama = sinon.stub(ChatOllama.prototype, 'withStructuredOutput').returnsThis();
+		sinon.stub(globalThis, 'fetch').callsFake(async () => Response.json({ models: [{ name: 'modello-locale:latest', capabilities: ['completion'] }] }));
+
+		const modello = await LLMFactory.createLLM({ llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' }, SCHEMA);
+
+		assert.ok(modello instanceof ChatOllama);
+		assert.strictEqual(modello.baseUrl, 'http://localhost:11434');
+		assert.strictEqual(modello.model, 'modello-locale');
+		assert.ok(conFormatoOllama.calledOnce);
+		assert.strictEqual(conFormatoOllama.firstCall.args[0], SCHEMA);
+		assert.ok(conFormato.notCalled, 'nessun client di OpenAI');
+	});
+
+	test('UT-119 (CR-02) chiede l\'elenco dei modelli a Ollama, senza chiave', async () => {
+		const richiesta = sinon.stub(globalThis, 'fetch').callsFake(async () => Response.json({ models: [{ name: 'modello-locale:latest' }] }));
+
+		const modelli = await LLMFactory.listModels({ llmType: 'ollama', baseUrl: 'http://localhost:11434' });
+
+		assert.deepStrictEqual(modelli, ['modello-locale:latest']);
+		assert.strictEqual(richiesta.firstCall.args[0], 'http://localhost:11434/api/tags');
+		assert.ok(!richiesta.firstCall.args[1].headers?.Authorization);
 	});
 });

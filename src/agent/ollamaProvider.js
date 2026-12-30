@@ -1,0 +1,90 @@
+const { ChatOllama } = require("@langchain/ollama");
+
+const CHECK_TIMEOUT_MS = 15000;
+// Context window: with the Ollama default (4096 tokens) the answer for a long file does not fit.
+const NUM_CTX = 16384;
+// Answer limit, half of the window: without it an answer that does not fit can last for a very long time.
+const NUM_PREDICT = 8192;
+
+/**
+ * Creates the chat model of Ollama, after checking that Ollama answers and that the model can be used.
+ * The structured answer is requested with the JSON schema; no API key is used.
+ * @param {{llmName: string, llmType: string, baseUrl: string}} llmConfig - The saved TARS configuration.
+ * @param {import("zod").ZodTypeAny} schema - The structure that the model answers must follow.
+ * @returns {Promise<import("@langchain/core/runnables").Runnable>} A model whose answers follow the schema.
+ */
+async function createModel(llmConfig, schema) {
+    const { llmName, baseUrl } = llmConfig;
+    let models;
+    try {
+        models = await installedModels(baseUrl);
+    } catch {
+        throw new Error(`Ollama is not reachable at ${baseUrl}. Start Ollama and try again`);
+    }
+
+    const model = models.find((installed) => sameModel(installed?.name, llmName));
+    if (!model) {
+        throw new Error(`The model ${llmName} is not installed in Ollama. Run "ollama pull ${llmName}" and try again`);
+    }
+    if (!isSuitable(model)) {
+        throw new Error(`The model ${llmName} cannot be used for explanations. Choose another model`);
+    }
+
+    return new ChatOllama({
+        baseUrl,
+        model: llmName,
+        temperature: 0,
+        numCtx: NUM_CTX,
+        numPredict: NUM_PREDICT
+    }).withStructuredOutput(schema);
+}
+
+/**
+ * Asks Ollama for the installed models (GET /api/tags), leaving out those that cannot explain code.
+ * @param {{baseUrl: string}} llmConfig - Address of Ollama.
+ * @returns {Promise<string[]>} The model names, sorted.
+ */
+async function listModels({ baseUrl }) {
+    const models = await installedModels(baseUrl);
+    return [...new Set(models.filter(isSuitable).map((model) => model.name))].sort();
+}
+
+/** Installed models, with the reason of the failure in the error message. */
+async function installedModels(baseUrl) {
+    let response;
+    try {
+        response = await fetch(`${String(baseUrl).replace(/\/+$/, "")}/api/tags`, {
+            signal: AbortSignal.timeout(CHECK_TIMEOUT_MS)
+        });
+    } catch {
+        throw new Error("Ollama did not answer");
+    }
+    if (!response.ok) {
+        throw new Error(`Ollama answered with error ${response.status}`);
+    }
+
+    const body = await response.json().catch(() => null);
+    if (!Array.isArray(body?.models)) {
+        throw new Error("the answer of Ollama is not a list of models");
+    }
+    return body.models;
+}
+
+/** True if the installed name is the requested one; without a version, Ollama uses "latest". */
+function sameModel(installedName, requestedName) {
+    if (typeof installedName !== "string") {
+        return false;
+    }
+    const lastPart = String(requestedName).split("/").pop();
+    return installedName === requestedName || (!lastPart.includes(":") && installedName === `${requestedName}:latest`);
+}
+
+/** Embedding models do not generate text; remote models would send the code to another computer. */
+function isSuitable(model) {
+    const { name, capabilities, remote_host: remoteHost } = model ?? {};
+    return typeof name === "string"
+        && (!Array.isArray(capabilities) || capabilities.includes("completion"))
+        && !remoteHost;
+}
+
+module.exports = { createModel, listModels };
