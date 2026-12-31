@@ -1,4 +1,4 @@
-// Test di unità di src/utils/extensionUtils.js (UT-11 – UT-21, UT-127 – UT-131).
+// Test di unità di src/utils/extensionUtils.js (UT-11 – UT-21, UT-127 – UT-131, UT-141 – UT-144).
 const assert = require('assert');
 const sinon = require('sinon');
 const vscode = require('vscode');
@@ -141,13 +141,13 @@ suite('utils/extensionUtils.js', () => {
 		assert.deepStrictEqual(decorazioni.map((d) => d.range.start.line), [0, 1]);
 	});
 
-	test('UT-19 decorateExplanation decora ogni occorrenza del codice nel documento', async () => {
+	test('UT-19 decorateExplanation decora solo la prima occorrenza del codice che si ripete', async () => {
 		intercettaDecorazioni();
 		const documento = await apriDocumento('x++;\ny();\nx++;');
 
 		const decorazioni = decorateExplanation(creaEditorFinto(), documento, { text: 'x++;', description: 'Incrementa x' }, 1, 'x++;');
 
-		assert.deepStrictEqual(decorazioni.map((d) => d.range.start.line), [0, 2]);
+		assert.deepStrictEqual(decorazioni.map((d) => d.range.start.line), [0]);
 	});
 
 	test('UT-20 decorateExplanation non decora di nuovo una posizione già decorata', async () => {
@@ -209,5 +209,44 @@ suite('utils/extensionUtils.js', () => {
 		assert.strictEqual(decorateExplanation(creaEditorFinto(), documento, elemento, 1, elemento.text).length, 3);
 		assert.deepStrictEqual(decoratedIndexes, [1]);
 		assert.deepStrictEqual(decorateExplanation(creaEditorFinto(), documento, elemento, 1, elemento.text), []);
+	});
+
+	/** Righe decorate per ogni parte, nell'ordine, cercando solo nelle righe `da`-`a` (comprese) del documento. */
+	async function righeNellaPorzione(documentoTesto, [da, a], parti) {
+		intercettaDecorazioni();
+		const documento = await apriDocumento(documentoTesto);
+		const area = { range: new vscode.Range(new vscode.Position(da, 0), documento.lineAt(a).range.end) };
+		return parti.map((testo) => decorateExplanation(creaEditorFinto(), documento, { text: testo, description: 'Spiega' }, 1, testo, area)
+			.map((d) => d.range.start.line));
+	}
+
+	test('UT-141 (CR-02, TI-37) il codice è cercato solo nella porzione indicata, anche con fine riga CRLF', async () => {
+		const righe = ['function f() {', '  a();', '}', '', 'function g() {', '  a();', '}'];
+
+		for (const aCapo of ['\n', '\r\n']) {
+			assert.deepStrictEqual(await righeNellaPorzione(righe.join(aCapo), [4, 6], ['a();', '}']), [[5], [6]]);
+			sinon.restore();
+			decoratedIndexes.length = 0;
+		}
+	});
+
+	test('UT-142 (CR-02, TI-37) una parte che segue un blocco è cercata dopo il blocco e non al suo interno', async () => {
+		const codice = 'function f() {\n  if (ok) {\n    a();\n  }\n}';
+
+		const righe = await righeNellaPorzione(codice, [0, 4], ['function f() {', 'if (ok) {\n    a();\n  }', '}']);
+
+		assert.deepStrictEqual(righe, [[0], [1, 2, 3], [4]]);
+	});
+
+	test('UT-143 (CR-02, TI-37) righe uguali spiegate più volte sono decorate una per volta, senza decorazioni in eccesso', async () => {
+		const righe = await righeNellaPorzione('x++;\ny();\nx++;', [0, 2], ['x++;', 'x++;', 'x++;']);
+
+		assert.deepStrictEqual(righe, [[0], [2], []]);
+	});
+
+	test('UT-144 (CR-02, TI-37) una parte fuori ordine è cercata dall\'inizio della porzione', async () => {
+		const righe = await righeNellaPorzione('a();\nb();\nc();', [0, 2], ['c();', 'a();', 'b();']);
+
+		assert.deepStrictEqual(righe, [[2], [0], [1]]);
 	});
 });

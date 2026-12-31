@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-56).
+// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-56, IT-58).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -608,5 +608,32 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 		assert.ok(errori[0].includes('Ollama is not reachable at http://localhost:11434. Start Ollama and try again'));
 		assert.deepStrictEqual(decorazioni.visibili(), []);
 		assert.deepStrictEqual(h.leggiCache(), {});
+	});
+
+	test('IT-58 (CR-02, TI-37) se due unità hanno una parte con lo stesso testo, ciascuna mostra la propria spiegazione una sola volta', async () => {
+		// totaleCarrello: prima riga, ciclo e parentesi finale; aggiungi: prima riga e parentesi finale
+		const ciclo = righe(5, 7);
+		h.stubModello((codice) => {
+			const nome = UNITA.find((u) => u.codice === codice).nome;
+			const parti = [{ text: codice.split('\n')[0], description: `Inizio di ${nome}` }];
+			if (nome === 'totaleCarrello') parti.push({ text: ciclo, description: 'Somma i prezzi' });
+			if (codice.endsWith('\n}') || codice.endsWith('\n\t}')) parti.push({ text: '}', description: `Fine di ${nome}` });
+			return { results: parti };
+		});
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		const testi = decorazioni.visibili().filter((d) => d.testo).map((d) => [d.riga, d.testo]);
+		assert.deepStrictEqual(testi, [
+			[1, 'Inizio di importato'],
+			[3, 'Inizio di totaleCarrello'],
+			[5, 'Somma'], [6, 'i'], [7, 'prezzi'],
+			[9, 'Fine di totaleCarrello'],
+			[11, 'Inizio di Carrello'],
+			[12, 'Inizio di aggiungi'],
+			[14, 'Fine di aggiungi'],
+			[17, 'Inizio di <unknown>'],
+		]);
 	});
 });

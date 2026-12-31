@@ -131,6 +131,11 @@ const RISPOSTE_OLLAMA = {
 	'R-OC4': (r, n) => rispostaChatOllama(r, [
 		{ text: codiceDaSpiegare(r).replace(/^ {2}/gm, '    '), description: `Spiegazione di prova ${n}` },
 	]),
+	/** Due parti: la prima riga non vuota e l'ultima, la parentesi di chiusura, uguale in ogni funzione. */
+	'R-OC5': (r, n) => rispostaChatOllama(r, [
+		{ text: righe(r)[0], description: `Spiegazione di prova ${n}.1` },
+		{ text: righe(r).at(-1), description: `Spiegazione di prova ${n}.2` },
+	]),
 };
 
 const nonTrovato = { status: 404, body: { error: 'percorso non gestito dallo stub' } };

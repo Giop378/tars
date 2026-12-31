@@ -64,6 +64,8 @@ function distributeExplanationAcrossLines(explanation, numberOfLines) {
 
 /**
  * Adds visual decorations (explanations) to the lines of code that match a given element.
+ * The code is searched only in the given area and only one occurrence is decorated: the first free one after
+ * the previous part of the same area or, if there is none, the first free one of the area.
  * The explanation is aligned to the right of the code and styled using alternating colors.
  *
  * @param {vscode.TextEditor} editor - The active text editor.
@@ -71,9 +73,14 @@ function distributeExplanationAcrossLines(explanation, numberOfLines) {
  * @param {*} element - The element containing `text` and `description`.
  * @param {number} elementIndex - Index of the element, used to alternate decoration color.
  * @param {string} matchText - The code snippet text to locate in the document.
+ * @param {{range?: vscode.Range, lastEnd?: number}} area - Code explained by the answer (the whole document without
+ * a range). The same object must be passed for all the parts of an answer: lastEnd is updated here with the position
+ * where the last decorated part ends.
  */
-function decorateExplanation(editor, document, element, elementIndex, matchText) {
-    const matches = findLooseMatches(document.getText(), matchText);
+function decorateExplanation(editor, document, element, elementIndex, matchText, area = {}) {
+    const areaStart = area.range ? document.offsetAt(area.range.start) : 0;
+    const matches = findLooseMatches(document.getText(area.range), matchText)
+        .map(({ start, end }) => ({ start: areaStart + start, end: areaStart + end }));
 
     if (matches.length === 0) {
         console.warn("⚠️ Match not found for matchText:");
@@ -81,65 +88,63 @@ function decorateExplanation(editor, document, element, elementIndex, matchText)
         return [];
     }
 
+    // skip the occurrences that have already been decorated
+    const freeMatches = matches.filter(({ start }) => !decoratedIndexes.includes(start));
+    const match = freeMatches.find(({ start }) => start >= (area.lastEnd ?? areaStart)) ?? freeMatches[0];
+    if (!match) return [];
+
     const explanation = element["description"];
-    const allDecorations = [];
+    const { start: startIndex, end: endIndex } = match;
+    const startPosition = document.positionAt(startIndex);
+    const endPosition = document.positionAt(endIndex);
+    const range = new vscode.Range(startPosition, endPosition);
+    const startLine = range.start.line;
+    const endLine = range.end.line;
 
-    for (const { start: startIndex, end: endIndex } of matches) {
-        //if the line has already been decorated skip the iteration
-        if (decoratedIndexes.includes(startIndex)) {
-            continue;
-        }
-        const startPosition = document.positionAt(startIndex);
-        const endPosition = document.positionAt(endIndex);
-        const range = new vscode.Range(startPosition, endPosition);
-        const startLine = range.start.line;
-        const endLine = range.end.line;
+    let explanationLines = distributeExplanationAcrossLines(explanation, endLine - startLine + 1);
 
-        let explanationLines = distributeExplanationAcrossLines(explanation, endLine - startLine + 1);
-
-        // Pad with empty lines if the explanation is shorter than the code block
-        while (explanationLines.length < endLine - startLine + 1) {
-            explanationLines.push(" ");
-        }
-
-        // Calculate the max line length in the code block
-        const maxLineLength = Math.max(
-            ...Array.from({ length: endLine - startLine + 1 }, (_, i) =>
-                document.lineAt(startLine + i).text.length
-            )
-        );
-
-        const borderColor = elementIndex % 2 === 0
-            ? "rgb(255, 255, 112)"     // Yellow
-            : "rgba(128, 0, 255, 1)";  // Purple
-
-        const decorations = explanationLines
-            .slice(0, endLine - startLine + 1)
-            .map((text, i) => {
-                const line = startLine + i;
-                const actualLineLength = document.lineAt(line).text.length;
-
-                // Add padding so all explanations start at the same column
-                const paddingSize = maxLineLength - actualLineLength + 1;
-                const padding = '\u00A0'.repeat(paddingSize);
-                const paddedText = padding + text;
-
-                const type = createDecorationType(paddedText, borderColor);
-
-                const lineRange = new vscode.Range(
-                    new vscode.Position(line, actualLineLength),
-                    new vscode.Position(line, actualLineLength)
-                );
-
-                editor.setDecorations(type, [lineRange]);
-                return { type, range: lineRange };
-            });
-
-        allDecorations.push(...decorations);
-        decoratedIndexes.push(startIndex)
+    // Pad with empty lines if the explanation is shorter than the code block
+    while (explanationLines.length < endLine - startLine + 1) {
+        explanationLines.push(" ");
     }
 
-    return allDecorations;
+    // Calculate the max line length in the code block
+    const maxLineLength = Math.max(
+        ...Array.from({ length: endLine - startLine + 1 }, (_, i) =>
+            document.lineAt(startLine + i).text.length
+        )
+    );
+
+    const borderColor = elementIndex % 2 === 0
+        ? "rgb(255, 255, 112)"     // Yellow
+        : "rgba(128, 0, 255, 1)";  // Purple
+
+    const decorations = explanationLines
+        .slice(0, endLine - startLine + 1)
+        .map((text, i) => {
+            const line = startLine + i;
+            const actualLineLength = document.lineAt(line).text.length;
+
+            // Add padding so all explanations start at the same column
+            const paddingSize = maxLineLength - actualLineLength + 1;
+            const padding = '\u00A0'.repeat(paddingSize);
+            const paddedText = padding + text;
+
+            const type = createDecorationType(paddedText, borderColor);
+
+            const lineRange = new vscode.Range(
+                new vscode.Position(line, actualLineLength),
+                new vscode.Position(line, actualLineLength)
+            );
+
+            editor.setDecorations(type, [lineRange]);
+            return { type, range: lineRange };
+        });
+
+    decoratedIndexes.push(startIndex);
+    area.lastEnd = endIndex;
+
+    return decorations;
 }
 
 function normalizeChar(c) {

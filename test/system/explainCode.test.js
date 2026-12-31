@@ -1,4 +1,4 @@
-// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60, TC_71…TC_73, TC_90…TC_98, TC_104).
+// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60, TC_71…TC_73, TC_90…TC_98, TC_104, TC_105).
 const assert = require('assert');
 const { openai, compatibile, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare, gestoreOllama } = require('./stub/stubServizi');
 const {
@@ -537,5 +537,21 @@ suite('Explain Code', () => {
 		await esegui('Explain Code');
 
 		await verificaOllama({ modello: configurazione.modello, ragionamento: false });
+	});
+
+	test('TC_105 (CR-02) con parti uguali in funzioni diverse ogni parentesi ha la spiegazione della sua funzione', async () => {
+		await preparaBaseOllama();
+		ollama.gestore = gestoreOllama({ chat: () => 'R-OC5' });
+
+		await esegui('Explain Code');
+
+		await attendiNotifica('Task Completed!');
+		assert.deepStrictEqual(await leggiDecorazioni(), [
+			{ riga: 'function somma(a, b) {', spiegazione: 'Spiegazione di prova 1.1' },
+			{ riga: '}', spiegazione: 'Spiegazione di prova 1.2' },
+			{ riga: 'function prodotto(a, b) {', spiegazione: 'Spiegazione di prova 2.1' },
+			{ riga: '}', spiegazione: 'Spiegazione di prova 2.2' },
+		]);
+		assert.ok(!(await leggiNotifiche()).some((n) => n.testo.includes('No match found')));
 	});
 });
