@@ -225,9 +225,9 @@ const scegliServizio = async (pannello, servizio) =>
 
 /**
  * Compila i campi dati nel pannello di Configure Tars. Senza `servizio` resta quello selezionato;
- * l'indirizzo sostituisce quello già compilato.
+ * l'indirizzo sostituisce quello già compilato. `ragionamento` accende la casella di Ollama, spenta all'inizio (CR-02).
  */
-async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave }) {
+async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave, ragionamento }) {
 	if (servizio) {
 		await scegliServizio(pannello, servizio);
 	}
@@ -241,6 +241,9 @@ async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave }) 
 	}
 	if (chiave) {
 		await (await pannello.findWebElement(By.id('apiKey'))).sendKeys(chiave);
+	}
+	if (ragionamento) {
+		await (await pannello.findWebElement(By.id('reasoning'))).click();
 	}
 }
 
@@ -424,9 +427,9 @@ const testiOllama = () => richiesteOllama('/api/embed').flatMap(({ corpo }) => c
 /**
  * Verifica le richieste a Ollama come modello (CR-02): ogni richiesta di spiegazione è preceduta dalla
  * verifica GET /api/tags; nessuna ha la chiave; le spiegazioni indicano temperatura, finestra, limite
- * della risposta e schema.
+ * della risposta e schema. `ragionamento` è il valore atteso di think; undefined: parametro assente.
  */
-function verificaRichiesteOllama() {
+function verificaRichiesteOllama(ragionamento) {
 	const chat = richiesteOllama('/api/chat');
 	const percorsi = ollama.richieste.map((r) => r.percorso).filter((p) => p !== '/api/embed');
 	assert.deepStrictEqual(percorsi, chat.flatMap(() => ['/api/tags', '/api/chat']));
@@ -439,6 +442,7 @@ function verificaRichiesteOllama() {
 		assert.strictEqual(corpo.options.temperature, 0);
 		assert.strictEqual(corpo.options.num_ctx, 32768);
 		assert.strictEqual(corpo.options.num_predict, 24576);
+		assert.strictEqual(corpo.think, ragionamento);
 		assert.ok(corpo.format?.properties?.results, 'risposta chiesta con lo schema JSON');
 	}
 }
@@ -455,11 +459,13 @@ function verificaRichiesteOllama() {
  * @param {string[]} [atteso.codici] codice da spiegare di ogni richiesta al servizio
  * @param {string[]} [atteso.recuperi] testo di ogni richiesta di recupero a Ollama
  * @param {{riga: string, spiegazione: string}[]} [atteso.decorazioni]
+ * @param {boolean} [atteso.ragionamento] think nelle richieste di spiegazione a Ollama; undefined: assente
  * @param {number} [atteso.scadenza] attesa massima di Task Completed!
  */
 async function verificaSpiegazioneCompletata({
 	servizio = openai, modello = 'gpt-4o', profilo = P1, notificheIniziali = [], codici = [SOMMA, PRODOTTO],
 	recuperi = ['somma', 'prodotto'], decorazioni = DECORAZIONI_ESEMPIO, scadenza,
+	ragionamento,
 } = {}) {
 	await attendiNotifica('Task Completed!', scadenza);
 	const notifiche = await leggiNotifiche();
@@ -472,7 +478,7 @@ async function verificaSpiegazioneCompletata({
 		assert.strictEqual(altro.richieste.length, 0, `Richieste inattese allo stub ${altro.nome}`);
 	}
 	if (servizio === ollama) {
-		verificaRichiesteOllama();
+		verificaRichiesteOllama(ragionamento);
 	}
 	for (const richiesta of spiegazioni) {
 		assert.strictEqual(richiesta.corpo.model, modello);

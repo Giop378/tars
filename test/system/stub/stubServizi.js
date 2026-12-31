@@ -116,6 +116,8 @@ const RISPOSTE_OLLAMA = {
 	// richiesta di spiegazione (POST /api/chat) ricevuta dallo stub nel test.
 	/** Modelli installati: uno utilizzabile, uno di embedding e uno remoto. */
 	'R-OT1': () => ({ status: 200, body: { models: MODELLI_OLLAMA } }),
+	/** Come R-OT1, con in più un modello che ragiona prima di rispondere. */
+	'R-OT2': () => ({ status: 200, body: { models: [...MODELLI_OLLAMA, MODELLO_RAGIONANTE] } }),
 	/** Una parte: la prima riga non vuota, con `Spiegazione di prova N`. */
 	'R-OC1': (r, n) => rispostaChatOllama(r, [{ text: righe(r)[0], description: `Spiegazione di prova ${n}` }]),
 	/** Non conforme: il contenuto non è JSON. */
@@ -146,6 +148,8 @@ const MODELLI_OLLAMA = [
 	{ name: 'modello-remoto:latest', model: 'modello-remoto:latest', remote_host: 'https://ollama.com:443', capabilities: ['completion'] },
 ];
 
+const MODELLO_RAGIONANTE = { name: 'modello-ragionante:latest', model: 'modello-ragionante:latest', capabilities: ['completion', 'thinking'] };
+
 const rispostaPredefinita = (modelli) => (r) => {
 	switch (r.percorso) {
 		case '/v1/chat/completions': return RISPOSTE_OPENAI['R-OA1'](r);
@@ -163,14 +167,14 @@ const numeroChat = (r) => ollama.richieste.filter((x) => x.percorso === '/api/ch
 
 /**
  * Gestore dello stub di Ollama: `embed` è la risposta del recupero, `chat(n)` quella della richiesta di
- * spiegazione numero n. I modelli installati sono sempre quelli di R-OT1.
- * @param {{embed?: string, chat?: (n: number) => string}} risposte
+ * spiegazione numero n, `tags` quella dei modelli installati.
+ * @param {{embed?: string, tags?: string, chat?: (n: number) => string}} risposte
  */
-function gestoreOllama({ embed = 'R-OL1', chat = () => 'R-OC1' } = {}) {
+function gestoreOllama({ embed = 'R-OL1', tags = 'R-OT1', chat = () => 'R-OC1' } = {}) {
 	return (r) => {
 		switch (r.percorso) {
 			case '/api/embed': return RISPOSTE_OLLAMA[embed](r);
-			case '/api/tags': return RISPOSTE_OLLAMA['R-OT1'](r);
+			case '/api/tags': return RISPOSTE_OLLAMA[tags](r);
 			case '/api/chat': {
 				const n = numeroChat(r);
 				return RISPOSTE_OLLAMA[chat(n)](r, n);

@@ -41,8 +41,8 @@ async function explainCodeCommand(context) {
 	}
 
 	// configureTars does not wait for the user to save: without a configuration the command stops here
-	const { llmName, llmType, apiKey, baseUrl } = config;
-	const llmConfig = { llmName, llmType, apiKey, baseUrl };
+	const { llmName, llmType, apiKey, baseUrl, reasoning } = config;
+	const llmConfig = { llmName, llmType, apiKey, baseUrl, reasoning };
 
 	// Retrieve user profile (Theory Of Mind stuff)
 	let userMind = context.globalState.get('userMind');

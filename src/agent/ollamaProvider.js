@@ -10,12 +10,13 @@ const NUM_PREDICT = 24576;
 /**
  * Creates the chat model of Ollama, after checking that Ollama answers and that the model can be used.
  * The structured answer is requested with the JSON schema; no API key is used.
- * @param {{llmName: string, llmType: string, baseUrl: string}} llmConfig - The saved TARS configuration.
+ * A model that can reason is told whether to do it: the reasoning counts in the answer limit and can use it all.
+ * @param {{llmName: string, llmType: string, baseUrl: string, reasoning?: boolean}} llmConfig - The saved TARS configuration.
  * @param {import("zod").ZodTypeAny} schema - The structure that the model answers must follow.
  * @returns {Promise<import("@langchain/core/runnables").Runnable>} A model whose answers follow the schema.
  */
 async function createModel(llmConfig, schema) {
-    const { llmName, baseUrl } = llmConfig;
+    const { llmName, baseUrl, reasoning } = llmConfig;
     let models;
     try {
         models = await installedModels(baseUrl);
@@ -31,13 +32,28 @@ async function createModel(llmConfig, schema) {
         throw new Error(`The model ${llmName} cannot be used for explanations. Choose another model`);
     }
 
-    return new ChatOllama({
+    const canReason = Array.isArray(model.capabilities) && model.capabilities.includes("thinking");
+    return new ReasoningChatOllama(canReason ? Boolean(reasoning) : undefined, {
         baseUrl,
         model: llmName,
         temperature: 0,
         numCtx: NUM_CTX,
         numPredict: NUM_PREDICT
     }).withStructuredOutput(schema);
+}
+
+/** Adds to the requests the "think" parameter of Ollama, which the installed version of the library does not offer. */
+class ReasoningChatOllama extends ChatOllama {
+    /** @param {boolean | undefined} think - undefined: the parameter is not sent. */
+    constructor(think, fields) {
+        super(fields);
+        this.think = think;
+    }
+
+    invocationParams(options) {
+        const params = super.invocationParams(options);
+        return this.think === undefined ? params : { ...params, think: this.think };
+    }
 }
 
 /**

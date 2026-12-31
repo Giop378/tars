@@ -1,4 +1,4 @@
-// Test di unità di src/agent/ollamaProvider.js (UT-109 – UT-117, CR-02).
+// Test di unità di src/agent/ollamaProvider.js (UT-109 – UT-117, UT-134 – UT-136, CR-02).
 // Nessuna richiesta a un Ollama reale: fetch è sostituito da uno stub e, dove serve leggere i parametri
 // del client, anche withStructuredOutput, che restituisce il client stesso.
 const assert = require('assert');
@@ -13,12 +13,13 @@ const CONFIGURAZIONE = { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 
 /** Risposta di GET /api/tags con i modelli dati. */
 const elenco = (...models) => Response.json({ models });
 const LOCALE = { name: 'modello-locale:latest', model: 'modello-locale:latest', capabilities: ['completion', 'tools'] };
+const RAGIONANTE = { name: 'modello-ragionante:latest', model: 'modello-ragionante:latest', capabilities: ['completion', 'thinking'] };
 const EMBEDDING = { name: 'modello-embedding:latest', model: 'modello-embedding:latest', capabilities: ['embedding'] };
 const REMOTO = { name: 'modello-remoto:latest', model: 'modello-remoto:latest', remote_host: 'https://ollama.com:443', capabilities: ['completion'] };
 
 /** Risposta di POST /api/chat in streaming, con un solo messaggio finale. */
-function rispostaChat(content, doneReason = 'stop') {
-	const riga = { model: 'modello-locale', message: { role: 'assistant', content }, done: true, done_reason: doneReason };
+function rispostaChat(content, doneReason = 'stop', thinking = undefined) {
+	const riga = { model: 'modello-locale', message: { role: 'assistant', content, thinking }, done: true, done_reason: doneReason };
 	return new Response(`${JSON.stringify(riga)}\n`, { headers: { 'Content-Type': 'application/x-ndjson' } });
 }
 
@@ -162,5 +163,50 @@ suite('agent/ollamaProvider.js', () => {
 		for (const motivo of [/did not answer/, /500/, /not a list/]) {
 			await assert.rejects(listModels(CONFIGURAZIONE), motivo);
 		}
+	});
+
+	/** Chiede una spiegazione con la configurazione data; restituisce la risposta e il corpo della richiesta. */
+	async function spiega(configurazione, modello, risposta) {
+		sinon.restore(); // serve la richiesta della risposta con lo schema
+		const richiesta = sinon.stub(globalThis, 'fetch').callsFake(async (indirizzo) =>
+			(String(indirizzo).endsWith('/api/tags') ? elenco(modello) : risposta));
+		const client = await createModel({ ...CONFIGURAZIONE, ...configurazione }, SCHEMA);
+		const esito = await client.invoke('Spiega il codice').catch((errore) => errore);
+		const chat = richiesta.args.filter(([indirizzo]) => String(indirizzo).endsWith('/api/chat'));
+		assert.strictEqual(chat.length, 1);
+		return { esito, corpo: JSON.parse(chat[0][1].body) };
+	}
+
+	const PARTI = { results: [{ text: 'a', description: 'b' }] };
+
+	test('UT-134 (CR-02) a un modello che ragiona è chiesto di farlo solo se la scelta è accesa, e il ragionamento non entra nella risposta', async () => {
+		for (const [scelta, atteso] of [[{}, false], [{ reasoning: false }, false], [{ reasoning: true }, true]]) {
+			const { esito, corpo } = await spiega({ llmName: 'modello-ragionante', ...scelta }, RAGIONANTE,
+				rispostaChat(JSON.stringify(PARTI), 'stop', atteso ? 'ragionamento di prova' : undefined));
+
+			assert.strictEqual(corpo.think, atteso, JSON.stringify(scelta));
+			assert.strictEqual(corpo.options.num_ctx, 32768, 'gli altri parametri restano');
+			assert.ok(corpo.format?.properties?.results);
+			assert.deepStrictEqual(esito, PARTI);
+		}
+	});
+
+	test('UT-135 (CR-02) a un modello che non ragiona, o che non dichiara capacità, la scelta non è inviata', async () => {
+		for (const modello of [LOCALE, { name: LOCALE.name }]) {
+			for (const scelta of [{}, { reasoning: true }]) {
+				const { esito, corpo } = await spiega(scelta, modello, rispostaChat(JSON.stringify(PARTI)));
+
+				assert.ok(!('think' in corpo), JSON.stringify({ modello, scelta }));
+				assert.deepStrictEqual(esito, PARTI);
+			}
+		}
+	});
+
+	test('UT-136 (CR-02) se il ragionamento consuma tutta la risposta, la risposta vuota è una risposta non valida', async () => {
+		const { esito } = await spiega({ llmName: 'modello-ragionante', reasoning: true }, RAGIONANTE,
+			rispostaChat('', 'length', 'ragionamento di prova'));
+
+		assert.strictEqual(esito.lc_error_code, 'OUTPUT_PARSING_FAILURE');
+		assert.ok(!['ZodError', 'SyntaxError'].includes(esito.name));
 	});
 });

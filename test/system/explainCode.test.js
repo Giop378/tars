@@ -1,4 +1,4 @@
-// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60, TC_71…TC_73, TC_90…TC_98).
+// Test di sistema del comando Explain Code (TC_21…TC_41, TC_60, TC_71…TC_73, TC_90…TC_98, TC_104).
 const assert = require('assert');
 const { openai, compatibile, ollama, RISPOSTE_OPENAI, RISPOSTE_OLLAMA, codiceDaSpiegare, gestoreOllama } = require('./stub/stubServizi');
 const {
@@ -523,5 +523,19 @@ suite('Explain Code', () => {
 		await esegui('Explain Code');
 
 		await verificaOllama({ codici: [] });
+	});
+
+	test('TC_104 (CR-02) non riusa le spiegazioni ottenute con il ragionamento acceso se ora è spento', async () => {
+		const configurazione = { ...C3, modello: 'modello-ragionante' };
+		await preparaBaseOllama({ configurazione: { ...configurazione, ragionamento: true } });
+		ollama.gestore = gestoreOllama({ tags: 'R-OT2' });
+		await esegui('Explain Code');
+		await verificaOllama({ modello: configurazione.modello, ragionamento: true });
+		await preparaBaseOllama({ configurazione, conservaCache: true });
+		ollama.gestore = gestoreOllama({ tags: 'R-OT2' });
+
+		await esegui('Explain Code');
+
+		await verificaOllama({ modello: configurazione.modello, ragionamento: false });
 	});
 });

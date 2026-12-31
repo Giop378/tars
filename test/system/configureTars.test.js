@@ -1,7 +1,7 @@
-// Test di sistema del comando Configure Tars (TC_01…TC_06, TC_61…TC_69, TC_74…TC_79, TC_80…TC_88, TC_99).
+// Test di sistema del comando Configure Tars (TC_01…TC_06, TC_61…TC_69, TC_74…TC_79, TC_80…TC_88, TC_99…TC_102).
 const assert = require('assert');
 const { By } = require('vscode-extension-tester');
-const { openai, compatibile, ollama, RISPOSTE_OPENAI } = require('./stub/stubServizi');
+const { openai, compatibile, ollama, RISPOSTE_OPENAI, gestoreOllama } = require('./stub/stubServizi');
 const {
 	C1, C2, C3, INDIRIZZO_OLLAMA, P1, driver, pausa, prepara, esegui, leggiNotifiche, attendiNotifica, cancellaNotifiche, titoliEditor,
 	chiudiEditor, nelPannello, premi, scegliServizio, compilaCampi,
@@ -335,6 +335,9 @@ suite('Configure Tars', () => {
 			await scegliServizio(pannello, 'Ollama');
 			assert.strictEqual(await (await pannello.findWebElement(By.id('baseUrl'))).getAttribute('value'), INDIRIZZO_OLLAMA);
 			assert.strictEqual(await (await pannello.findWebElement(By.id('apiKey'))).isDisplayed(), false, 'campo della chiave visibile');
+			const casella = await pannello.findWebElement(By.id('reasoning'));
+			assert.strictEqual(await casella.isDisplayed(), true, 'casella del ragionamento non visibile');
+			assert.strictEqual(await casella.isSelected(), false, 'casella del ragionamento accesa');
 		});
 		await compilaConfigurazione(C3);
 		await spiegaDopoSalvataggio();
@@ -418,4 +421,33 @@ suite('Configure Tars', () => {
 
 	test('TC_99 (CR-02) con Ollama e un indirizzo https verso un altro computer avvisa e non salva', () =>
 		verificaDatiNonValidi({ ...C3, indirizzo: 'https://ollama.example' }, AVVISO_INDIRIZZO));
+
+	/**
+	 * TC_100…TC_102: salva Ollama con il modello e la scelta sul ragionamento dati, poi esegue Explain Code.
+	 * `atteso` è il valore di think nelle richieste; undefined: parametro assente.
+	 */
+	async function verificaRagionamento(modello, ragionamento, atteso) {
+		await prepara({ configurazione: null, profilo: P1 });
+		ollama.gestore = gestoreOllama({ tags: modello === C3.modello ? 'R-OT1' : 'R-OT2' });
+
+		await configuraESpiega({ ...C3, modello, ragionamento });
+
+		await verificaSpiegazioneCompletata({ servizio: ollama, modello, ragionamento: atteso });
+	}
+
+	test('TC_100 (CR-02) con la casella spenta chiede di non ragionare a un modello che ragiona', () =>
+		verificaRagionamento('modello-ragionante', false, false));
+
+	test('TC_101 (CR-02) con la casella accesa chiede di ragionare a un modello che ragiona', () =>
+		verificaRagionamento('modello-ragionante', true, true));
+
+	test('TC_102 (CR-02) con la casella accesa e un modello che non ragiona la scelta è salvata ma non inviata', async () => {
+		await verificaRagionamento(C3.modello, true, undefined);
+		await cancellaNotifiche();
+
+		await esegui('Show Tars Config');
+
+		const { testo } = await attendiNotifica(/LLM/);
+		assert.ok(testo.endsWith('- Reasoning: on'), testo);
+	});
 });

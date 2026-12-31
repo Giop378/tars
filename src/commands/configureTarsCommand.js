@@ -40,7 +40,7 @@ function configureTars(context) {
                 const baseUrl = answerTo("Base URL");
                 const isOllama = answerTo("Service") === OLLAMA_SERVICE.name;
                 const config = isOllama
-                    ? { llmName: answerTo("LLM"), llmType: LLMType.OLLAMA, baseUrl }
+                    ? { llmName: answerTo("LLM"), llmType: LLMType.OLLAMA, baseUrl, ...(answerTo("Reasoning") && { reasoning: true }) }
                     : { llmName: answerTo("LLM"), ...serviceFor(baseUrl) };
 
                 // Ollama has no key: the one of the previous service must not stay on the computer
@@ -87,7 +87,7 @@ async function saveApiKey(context, apiKey) {
  * the protected storage. It is removed from the configuration only after it has been stored, so a failure
  * does not lose it.
  * @param {vscode.ExtensionContext} context
- * @returns {Promise<{llmName: string, llmType: string, apiKey?: string, baseUrl?: string} | undefined>}
+ * @returns {Promise<{llmName: string, llmType: string, apiKey?: string, baseUrl?: string, reasoning?: boolean} | undefined>}
  */
 async function getConfiguration(context) {
     const saved = context.globalState.get("tarsConfiguration");
@@ -151,6 +151,11 @@ function viewPanel() {
                 color: white;
             }
 
+            input[type="checkbox"] {
+                width: auto;
+                margin: 0 8px 0 0;
+            }
+
             button {
                 margin-top: 25px;
                 padding: 12px;
@@ -206,7 +211,7 @@ function viewPanel() {
             </select>
 
             <div class="description">
-                Select OpenAI or a service compatible with its API.
+                Select OpenAI, a service compatible with its API, or Ollama.
             </div>
 
             <div id="compatibleFields" hidden>
@@ -214,7 +219,7 @@ function viewPanel() {
                 <input type="text" id="baseUrl" placeholder="https://..." oninput="clearModels()">
                 <div id="baseUrlError" class="error" role="alert"></div>
 
-                <div class="description">
+                <div id="addressNote" class="description">
                     Your code and API key will be sent to this address.
                 </div>
             </div>
@@ -241,6 +246,13 @@ function viewPanel() {
             <div id="modelsError" class="error" role="alert"></div>
             <div id="modelsStatus" class="description" role="status"></div>
             <select id="models" size="8" aria-label="Available models" onchange="chooseModel()" hidden></select>
+
+            <div id="reasoningFields" hidden>
+                <label for="reasoning"><input type="checkbox" id="reasoning">Let the model reason before answering</label>
+                <div class="description">
+                    Slower: it can take many minutes, and some models may not give an answer.
+                </div>
+            </div>
 
             <button onclick="submitConfig()">Save configuration</button>
         </div>
@@ -323,6 +335,11 @@ function viewPanel() {
                 clearModels();
                 byId("compatibleFields").hidden = isOpenAI();
                 byId("apiKeyFields").hidden = isOllama();
+                byId("reasoningFields").hidden = !isOllama();
+                byId("reasoning").checked = false;
+                byId("addressNote").textContent = isOllama()
+                    ? "Your code will be sent to this address."
+                    : "Your code and API key will be sent to this address.";
                 byId("apiKeyLabel").textContent = isOpenAI() ? "OpenAI API Key" : "API Key";
                 byId("apiKey").placeholder = isOpenAI() ? "sk-..." : "";
                 byId("baseUrl").value = byId("service").selectedOptions[0].dataset.url || "";
@@ -373,7 +390,8 @@ function viewPanel() {
                     ? [
                         { question: "LLM", answer: llmName },
                         { question: "Base URL", answer: baseUrl },
-                        { question: "Service", answer: "${OLLAMA_SERVICE.name}" }
+                        { question: "Service", answer: "${OLLAMA_SERVICE.name}" },
+                        { question: "Reasoning", answer: byId("reasoning").checked }
                     ]
                     : isOpenAI()
                     ? [{ question: "LLM", answer: llmName }, { question: "OpenAI API Key", answer: apiKey }]
@@ -416,7 +434,9 @@ async function showConfig(context) {
         `- LLM: ${config.llmName ?? "not set"}`,
         `- Type: ${config.llmType ?? "not set"}`,
         // Ollama uses no key
-        ...(config.llmType === LLMType.OLLAMA ? [`- Base URL: ${config.baseUrl}`] : keyLines)
+        ...(config.llmType === LLMType.OLLAMA
+            ? [`- Base URL: ${config.baseUrl}`, `- Reasoning: ${config.reasoning ? "on" : "off"}`]
+            : keyLines)
     ].join("\n");
 
     vscode.window.showInformationMessage(configString);

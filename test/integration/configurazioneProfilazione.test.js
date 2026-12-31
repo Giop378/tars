@@ -1,4 +1,4 @@
-// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12, IT-44 – IT-45, IT-48 – IT-49, IT-51 – IT-52).
+// Test di integrazione del flusso di configurazione e profilazione (IT-07 – IT-12, IT-44 – IT-45, IT-48 – IT-49, IT-51 – IT-52, IT-57).
 // Moduli reali: configureTarsCommand.js e tomCommand.js, con lo stato globale dell'estensione,
 // fino all'uso di configurazione e profilo in explainCodeCommand.js e nell'agente. Sostituiti: la
 // creazione dei pannelli Webview (il test invia i messaggi che il pannello reale invia al
@@ -287,5 +287,43 @@ suite('Integrazione: configurazione e profilazione', () => {
 		assert.strictEqual(richiesta.firstCall.args[0], 'http://localhost:11434/api/tags');
 		assert.ok(!richiesta.firstCall.args[1].headers?.Authorization);
 		assert.deepStrictEqual(pannelli[0].inviati, [{ type: 'models', requestId: 1, models: ['modello-locale:latest'] }]);
+	});
+
+	test('IT-57 (CR-02) la scelta sul ragionamento fatta nel pannello arriva nelle richieste di spiegazione a Ollama', async () => {
+		await contesto.globalState.update('userMind', h.PROFILO);
+		configureTarsCommand.configureTars(contesto);
+		h.stubEmbedding();
+		h.osservaDecorazioni(await h.apriFile('spiegato.js'));
+		const corpi = [];
+		sinon.stub(globalThis, 'fetch').callsFake(async (indirizzo, opzioni) => {
+			if (String(indirizzo).endsWith('/api/tags')) {
+				return Response.json({ models: [{ name: 'modello-ragionante:latest', capabilities: ['completion', 'thinking'] }] });
+			}
+			assert.strictEqual(String(indirizzo), 'http://localhost:11434/api/chat');
+			corpi.push(JSON.parse(opzioni.body));
+			const content = JSON.stringify({ results: [] });
+			return new Response(`${JSON.stringify({ message: { role: 'assistant', content }, done: true, done_reason: 'stop' })}\n`);
+		});
+
+		for (const ragionamento of [true, false]) {
+			await pannelli[0].ricevi({
+				type: 'modelConfig',
+				value: {
+					answers: [
+						{ question: 'LLM', answer: 'modello-ragionante' },
+						{ question: 'Base URL', answer: 'http://localhost:11434' },
+						{ question: 'Service', answer: 'Ollama' },
+						{ question: 'Reasoning', answer: ragionamento },
+					],
+				},
+			});
+			corpi.length = 0;
+
+			assert.strictEqual(await explainCodeCommand(contesto).then(() => null, (errore) => errore), null);
+
+			// anche la seconda volta il codice è inviato: la cache distingue la scelta
+			assert.ok(corpi.length > 0);
+			assert.ok(corpi.every(({ think }) => think === ragionamento), `think diverso da ${ragionamento}`);
+		}
 	});
 });

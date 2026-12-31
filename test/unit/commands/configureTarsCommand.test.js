@@ -1,4 +1,4 @@
-// Test di unità di src/commands/configureTarsCommand.js (UT-54 – UT-59, UT-89 – UT-95, UT-104 – UT-105, UT-120 – UT-126).
+// Test di unità di src/commands/configureTarsCommand.js (UT-54 – UT-59, UT-89 – UT-95, UT-104 – UT-105, UT-120 – UT-126, UT-137 – UT-139).
 // Il pannello Webview è sostituito da un pannello finto: il salvataggio si simula inviando lo
 // stesso messaggio che invia il pulsante "Save configuration" del pannello reale. Lo stesso vale per
 // "Load models"; la richiesta dell'elenco al servizio è sostituita da uno stub.
@@ -22,11 +22,13 @@ const COMPATIBILE = { llmName: 'modello-prova', llmType: 'openai-compatible', ba
 
 const messaggioSalvataggio = (risposte) => ({ type: 'modelConfig', value: { answers: risposte } });
 const OLLAMA = { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' };
-const SALVATAGGIO_OLLAMA = messaggioSalvataggio([
+const salvataggioOllama = (ragionamento) => messaggioSalvataggio([
 	{ question: 'LLM', answer: 'modello-locale' },
 	{ question: 'Base URL', answer: 'http://localhost:11434' },
 	{ question: 'Service', answer: 'Ollama' },
+	{ question: 'Reasoning', answer: ragionamento },
 ]);
+const SALVATAGGIO_OLLAMA = salvataggioOllama(false);
 const AVVISO_INDIRIZZO = 'Please insert a valid service address.';
 
 /**
@@ -38,7 +40,7 @@ function eseguiPannello(html) {
 	const elementi = {};
 	for (const [, id] of html.matchAll(/id="([^"]+)"/g)) {
 		elementi[id] = {
-			id, value: '', textContent: '', hidden: false, disabled: false, placeholder: '', dataset: {}, figli: [],
+			id, value: '', textContent: '', hidden: false, disabled: false, checked: false, placeholder: '', dataset: {}, figli: [],
 			replaceChildren(...figli) { this.figli = figli; },
 		};
 	}
@@ -336,10 +338,10 @@ suite('commands/configureTarsCommand.js', () => {
 		assert.strictEqual(pannello.elementi.apiKeyError.textContent, 'Please insert your API Key.');
 	});
 
-	test('UT-123 (CR-02) showConfig per Ollama mostra modello, tipo e indirizzo, senza la riga della chiave', async () => {
+	test('UT-123 (CR-02) showConfig per Ollama mostra modello, tipo, indirizzo e ragionamento, senza la riga della chiave', async () => {
 		await showConfig(creaContestoFinto({ tarsConfiguration: OLLAMA }, { [SEGRETO]: 'sk-rimasta' }));
 
-		assert.ok(informazione.calledOnceWithExactly('- LLM: modello-locale\n- Type: ollama\n- Base URL: http://localhost:11434'));
+		assert.ok(informazione.calledOnceWithExactly('- LLM: modello-locale\n- Type: ollama\n- Base URL: http://localhost:11434\n- Reasoning: off'));
 	});
 
 	test('UT-124 (CR-02) la configurazione di Ollama è letta senza chiave e senza errori', async () => {
@@ -381,5 +383,53 @@ suite('commands/configureTarsCommand.js', () => {
 		]));
 
 		assert.deepStrictEqual(await getConfiguration(contesto), { llmName: 'gpt-4o', llmType: 'openai', apiKey: 'sk-test' });
+	});
+
+	test('UT-137 (CR-02) nel pannello la casella del ragionamento è visibile solo con Ollama ed è spenta a ogni cambio di servizio', () => {
+		const pannelli = stubPannelli(sinon, vscode);
+		configureTars(creaContestoFinto());
+		const html = pannelli[0].webview.html;
+		assert.match(html, /<div id="reasoningFields" hidden>/, 'nascosta all\'apertura, con OpenAI');
+		assert.match(html, /<input type="checkbox" id="reasoning">/, 'spenta all\'apertura');
+		assert.ok(html.includes('Select OpenAI, a service compatible with its API, or Ollama.'));
+		const pannello = eseguiPannello(html);
+		const { reasoningFields, reasoning, addressNote } = pannello.elementi;
+
+		pannello.scegli('Ollama');
+		assert.strictEqual(reasoningFields.hidden, false);
+		assert.strictEqual(reasoning.checked, false);
+		assert.strictEqual(addressNote.textContent, 'Your code will be sent to this address.');
+
+		reasoning.checked = true;
+		pannello.scegli('Other');
+		assert.strictEqual(reasoningFields.hidden, true);
+		assert.strictEqual(addressNote.textContent, 'Your code and API key will be sent to this address.');
+		pannello.scegli('Ollama');
+		assert.strictEqual(reasoning.checked, false, 'la scelta precedente non resta');
+	});
+
+	test('UT-138 (CR-02) la casella accesa è salvata con la configurazione di Ollama', async () => {
+		const pannelli = stubPannelli(sinon, vscode);
+		const contesto = creaContestoFinto();
+		configureTars(contesto);
+		const pannello = eseguiPannello(pannelli[0].webview.html);
+		pannello.scegli('Ollama');
+		pannello.elementi.modelName.value = 'modello-locale';
+		pannello.elementi.reasoning.checked = true;
+		pannello.esegui('submitConfig');
+		assert.deepStrictEqual(pannello.inviati, [salvataggioOllama(true)]);
+
+		await pannelli[0].ricevi(pannello.inviati[0]);
+		assert.deepStrictEqual(await getConfiguration(contesto), { ...OLLAMA, reasoning: true });
+
+		await pannelli[0].ricevi(SALVATAGGIO_OLLAMA);
+		assert.deepStrictEqual(await getConfiguration(contesto), OLLAMA, 'spenta, la scelta precedente non resta');
+	});
+
+	test('UT-139 (CR-02) showConfig per Ollama indica il ragionamento acceso', async () => {
+		await showConfig(creaContestoFinto({ tarsConfiguration: { ...OLLAMA, reasoning: true } }));
+
+		assert.ok(informazione.calledOnceWithExactly(
+			'- LLM: modello-locale\n- Type: ollama\n- Base URL: http://localhost:11434\n- Reasoning: on'));
 	});
 });
