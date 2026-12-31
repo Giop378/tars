@@ -2,9 +2,10 @@ const { ChatOllama } = require("@langchain/ollama");
 
 const CHECK_TIMEOUT_MS = 15000;
 // Context window: with the Ollama default (4096 tokens) the answer for a long file does not fit.
-const NUM_CTX = 16384;
-// Answer limit, half of the window: without it an answer that does not fit can last for a very long time.
-const NUM_PREDICT = 8192;
+const NUM_CTX = 32768;
+// Answer limit: without it an answer that does not fit can last for a very long time. It is larger than the
+// space left for the request, because the answer repeats the code and adds the explanations.
+const NUM_PREDICT = 24576;
 
 /**
  * Creates the chat model of Ollama, after checking that Ollama answers and that the model can be used.

@@ -437,8 +437,8 @@ function verificaRichiesteOllama() {
 	for (const { corpo, intestazioni } of chat) {
 		assert.strictEqual(intestazioni.authorization, undefined);
 		assert.strictEqual(corpo.options.temperature, 0);
-		assert.strictEqual(corpo.options.num_ctx, 16384);
-		assert.strictEqual(corpo.options.num_predict, 8192);
+		assert.strictEqual(corpo.options.num_ctx, 32768);
+		assert.strictEqual(corpo.options.num_predict, 24576);
 		assert.ok(corpo.format?.properties?.results, 'risposta chiesta con lo schema JSON');
 	}
 }

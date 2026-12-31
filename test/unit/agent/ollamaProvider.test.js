@@ -31,7 +31,7 @@ suite('agent/ollamaProvider.js', () => {
 
 	teardown(() => sinon.restore());
 
-	test('UT-109 (CR-02) verifica Ollama e crea il client con indirizzo e modello ricevuti, temperatura 0, numCtx 16384 e numPredict 8192', async () => {
+	test('UT-109 (CR-02) verifica Ollama e crea il client con indirizzo e modello ricevuti, temperatura 0, numCtx 32768 e numPredict 24576', async () => {
 		const richiesta = sinon.stub(globalThis, 'fetch').callsFake(async () => elenco(LOCALE));
 
 		const client = await createModel(CONFIGURAZIONE, SCHEMA);
@@ -40,8 +40,8 @@ suite('agent/ollamaProvider.js', () => {
 		assert.strictEqual(client.baseUrl, 'http://localhost:11434');
 		assert.strictEqual(client.model, 'modello-locale');
 		assert.strictEqual(client.temperature, 0);
-		assert.strictEqual(client.numCtx, 16384);
-		assert.strictEqual(client.numPredict, 8192);
+		assert.strictEqual(client.numCtx, 32768);
+		assert.strictEqual(client.numPredict, 24576);
 		assert.ok(richiesta.calledOnce);
 		assert.strictEqual(richiesta.firstCall.args[0], 'http://localhost:11434/api/tags');
 		const opzioni = richiesta.firstCall.args[1];
@@ -137,8 +137,8 @@ suite('agent/ollamaProvider.js', () => {
 		assert.strictEqual(chat.length, 2);
 		const corpo = JSON.parse(chat[0][1].body);
 		assert.strictEqual(corpo.model, 'modello-locale');
-		assert.strictEqual(corpo.options.num_ctx, 16384);
-		assert.strictEqual(corpo.options.num_predict, 8192);
+		assert.strictEqual(corpo.options.num_ctx, 32768);
+		assert.strictEqual(corpo.options.num_predict, 24576);
 		assert.strictEqual(corpo.options.temperature, 0);
 		assert.ok(corpo.format?.properties?.results, 'risposta chiesta con lo schema JSON');
 	});
