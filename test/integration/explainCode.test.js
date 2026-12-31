@@ -1,5 +1,5 @@
 // Test di integrazione del flusso di generazione e visualizzazione delle spiegazioni (IT-13 – IT-28,
-// IT-34, IT-36 – IT-43, IT-50).
+// IT-34, IT-36 – IT-43, IT-50, IT-53 – IT-56, IT-58).
 // Moduli reali: explainCodeCommand.js con agent.js e agentUtils.js, constructsRetriever.js (con il
 // provider dei simboli reale dell'editor e la ricerca reale dei file importati nella cartella
 // di lavoro), cache.js, extensionUtils.js, toggleDecorationsCommand.js, vectorRetriever.js e
@@ -536,5 +536,104 @@ suite('Integrazione: generazione e visualizzazione delle spiegazioni (Explain Co
 
 		assert.deepStrictEqual(chiamate.slice(richieste).map((c) => c.codice), [UNITA[0].codice]);
 		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese());
+	});
+
+	test('IT-53 (CR-02, TI-34) un\'unità con una parte che non compare nel codice è decorata ma non salvata in cache e, rilanciando il comando, è l\'unica richiesta', async () => {
+		const chiamate = h.stubModello((codice, n) => (n === 0
+			? { results: [...h.spiegaPrimaRiga(codice).results, { text: 'codice inesistente', description: 'Parte non trovata' }] }
+			: h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(senzaDocumento(decorazioni.visibili()), decorazioniAttese(), 'le parti trovate sono decorate');
+		const nonTrovate = h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found'));
+		assert.strictEqual(nonTrovate.length, 1);
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length - 1, 'l\'unità non è salvata');
+		const richieste = chiamate.length;
+
+		await explainCodeCommand(contesto);
+
+		assert.deepStrictEqual(chiamate.slice(richieste).map((c) => c.codice), [UNITA[0].codice]);
+	});
+
+	test('IT-54 (CR-02, TI-34) una risposta con spazi e a capo diversi dal codice o con una parte No exp è salvata in cache', async () => {
+		const chiamate = h.stubModello((codice) => {
+			const primaRiga = codice.split('\n')[0];
+			return {
+				results: [
+					{ text: `  ${primaRiga.trim().replace(/ /g, '   ')}\n`, description: `Spiegazione di ${primaRiga.trim()}` },
+					{ text: primaRiga, description: 'No exp' },
+				],
+			};
+		});
+		await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+		assert.strictEqual(Object.keys(h.leggiCache()).length, UNITA.length);
+		const richieste = chiamate.length;
+
+		await explainCodeCommand(contesto);
+
+		assert.strictEqual(chiamate.length, richieste, 'nessuna nuova richiesta');
+	});
+
+	test('IT-55 (CR-02, TI-35) se il testo del modello ha rientri diversi ogni unità è decorata su tutte e sole le sue righe', async () => {
+		// per totaleCarrello il modello riporta tutto il codice, con otto spazi al posto di ogni tabulazione
+		h.stubModello((codice) => (codice === UNITA[1].codice
+			? { results: [{ text: codice.replace(/\t/g, '        '), description: 'Calcola il totale scontato' }] }
+			: h.spiegaPrimaRiga(codice)));
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		const righeAttese = [1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17];
+		assert.deepStrictEqual(decorazioni.visibili().map((d) => d.riga), righeAttese);
+		assert.strictEqual(h.testiNotifiche(notifiche.info).filter((t) => t.includes('No match found')).length, 0);
+	});
+
+	test('IT-56 (CR-02) con Ollama non raggiungibile compare una sola notifica, nessuna richiesta di spiegazione parte e nulla è salvato', async () => {
+		await contesto.globalState.update('tarsConfiguration', { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' });
+		const verifica = sinon.stub(globalThis, 'fetch').rejects(new TypeError('fetch failed'));
+		const chiamate = h.stubModello(h.spiegaPrimaRiga, { ollama: true });
+		const decorazioni = await apriSpiegato();
+
+		const esito = await explainCodeCommand(contesto).then((completato) => completato, (errore) => errore);
+
+		assert.strictEqual(esito, false, 'il comando si ferma senza eccezioni');
+		assert.strictEqual(chiamate.length, 0);
+		assert.ok(verifica.calledOnce, 'nessun\'altra unità elaborata');
+		const errori = h.testiNotifiche(notifiche.errore);
+		assert.strictEqual(errori.length, 1);
+		assert.ok(errori[0].includes('Ollama is not reachable at http://localhost:11434. Start Ollama and try again'));
+		assert.deepStrictEqual(decorazioni.visibili(), []);
+		assert.deepStrictEqual(h.leggiCache(), {});
+	});
+
+	test('IT-58 (CR-02, TI-37) se due unità hanno una parte con lo stesso testo, ciascuna mostra la propria spiegazione una sola volta', async () => {
+		// totaleCarrello: prima riga, ciclo e parentesi finale; aggiungi: prima riga e parentesi finale
+		const ciclo = righe(5, 7);
+		h.stubModello((codice) => {
+			const nome = UNITA.find((u) => u.codice === codice).nome;
+			const parti = [{ text: codice.split('\n')[0], description: `Inizio di ${nome}` }];
+			if (nome === 'totaleCarrello') parti.push({ text: ciclo, description: 'Somma i prezzi' });
+			if (codice.endsWith('\n}') || codice.endsWith('\n\t}')) parti.push({ text: '}', description: `Fine di ${nome}` });
+			return { results: parti };
+		});
+		const decorazioni = await apriSpiegato();
+
+		await explainCodeCommand(contesto);
+
+		const testi = decorazioni.visibili().filter((d) => d.testo).map((d) => [d.riga, d.testo]);
+		assert.deepStrictEqual(testi, [
+			[1, 'Inizio di importato'],
+			[3, 'Inizio di totaleCarrello'],
+			[5, 'Somma'], [6, 'i'], [7, 'prezzi'],
+			[9, 'Fine di totaleCarrello'],
+			[11, 'Inizio di Carrello'],
+			[12, 'Inizio di aggiungi'],
+			[14, 'Fine di aggiungi'],
+			[17, 'Inizio di <unknown>'],
+		]);
 	});
 });

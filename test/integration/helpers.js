@@ -10,7 +10,7 @@ const vscode = require('vscode');
 const { RunnableLambda } = require('@langchain/core/runnables');
 // Stesso specificatore usato da openaiProvider.js, perché lo stub agisca sulla stessa classe.
 const { ChatOpenAI } = require('@langchain/openai');
-const { OllamaEmbeddings } = require('@langchain/ollama');
+const { OllamaEmbeddings, ChatOllama } = require('@langchain/ollama');
 const { RADICE, creaContestoFinto, stubPannelli, catturaConsole } = require('../unit/helpers');
 
 // Cartella di lavoro dei test di integrazione (workspaceFolder in .vscode-test.mjs).
@@ -136,15 +136,17 @@ const spiegaPrimaRiga = (codice) => ({
 });
 
 /**
- * Sostituisce il modello OpenAI: withStructuredOutput restituisce un passo della catena che
- * registra il modello configurato e il prompt ricevuto e risponde con `risponditore(codice, n)`,
- * dove n è il numero della chiamata (da 0). Se il risponditore restituisce un Error, lo lancia.
+ * Sostituisce il modello OpenAI, o quello di Ollama con `{ ollama: true }` (CR-02): withStructuredOutput
+ * restituisce un passo della catena che registra il modello configurato e il prompt ricevuto e risponde
+ * con `risponditore(codice, n)`, dove n è il numero della chiamata (da 0). Se il risponditore
+ * restituisce un Error, lo lancia.
  * @param {(codice: string, n: number) => any} risponditore
+ * @param {{ollama?: boolean}} opzioni
  * @returns {Array<object>} chiamate registrate
  */
-function stubModello(risponditore = spiegaPrimaRiga) {
+function stubModello(risponditore = spiegaPrimaRiga, { ollama = false } = {}) {
 	const chiamate = [];
-	sinon.stub(ChatOpenAI.prototype, 'withStructuredOutput').callsFake(function () {
+	sinon.stub((ollama ? ChatOllama : ChatOpenAI).prototype, 'withStructuredOutput').callsFake(function () {
 		const modello = this;
 		return RunnableLambda.from(async (valorePrompt) => {
 			const messaggi = valorePrompt.toChatMessages();

@@ -1,4 +1,4 @@
-// Test di unità di src/utils/cache.js (UT-01 – UT-05, UT-76 – UT-81, UT-96 – UT-97).
+// Test di unità di src/utils/cache.js (UT-01 – UT-05, UT-76 – UT-81, UT-96 – UT-97, UT-132 – UT-133, UT-140).
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -152,5 +152,38 @@ suite('utils/cache.js', () => {
 		cache = ricaricaModulo('utils/cache.js');
 
 		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, { ...GPT_4O, baseUrl: undefined }), SPIEGAZIONE);
+	});
+
+	test('UT-132 (CR-02) a parità di nome del modello e di indirizzo, la spiegazione di Ollama non è restituita per un servizio compatibile, né il contrario', () => {
+		const ollama = { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' };
+		const compatibile = { ...ollama, llmType: 'openai-compatible', apiKey: 'sk-test' };
+		cache.storeExplanation('codice-ollama', PROFILO, ollama, SPIEGAZIONE);
+		cache.storeExplanation('codice-compatibile', PROFILO, compatibile, SPIEGAZIONE);
+
+		assert.strictEqual(cache.getCachedExplanation('codice-ollama', PROFILO, compatibile), undefined);
+		assert.strictEqual(cache.getCachedExplanation('codice-compatibile', PROFILO, ollama), undefined);
+	});
+
+	test('UT-133 (CR-02) con la stessa configurazione di Ollama la spiegazione è riusata, anche dopo il ricaricamento', () => {
+		const ollama = { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' };
+		cache.storeExplanation('codice', PROFILO, ollama, SPIEGAZIONE);
+
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, { ...ollama }), SPIEGAZIONE);
+		cache = ricaricaModulo('utils/cache.js');
+		assert.deepStrictEqual(cache.getCachedExplanation('codice', PROFILO, { ...ollama }), SPIEGAZIONE);
+	});
+
+	test('UT-140 (CR-02) le spiegazioni di Ollama con e senza ragionamento restano distinte, e quelle già salvate restano valide', () => {
+		const ollama = { llmName: 'modello-locale', llmType: 'ollama', baseUrl: 'http://localhost:11434' };
+		cache.storeExplanation('codice', PROFILO, ollama, SPIEGAZIONE);
+		cache.storeExplanation('codice-ragionato', PROFILO, { ...ollama, reasoning: true }, SPIEGAZIONE);
+
+		assert.strictEqual(cache.getCachedExplanation('codice', PROFILO, { ...ollama, reasoning: true }), undefined);
+		assert.strictEqual(cache.getCachedExplanation('codice-ragionato', PROFILO, ollama), undefined);
+		assert.deepStrictEqual(cache.getCachedExplanation('codice-ragionato', PROFILO, { ...ollama, reasoning: true }), SPIEGAZIONE);
+		// la chiave di una spiegazione senza ragionamento è quella usata prima della scelta
+		const chiave = crypto.createHash('sha256')
+			.update(JSON.stringify(['codice', PROFILO, 'ollama', 'modello-locale', 'http://localhost:11434'])).digest('hex');
+		assert.ok(chiave in leggiFileCache());
 	});
 });

@@ -18,6 +18,7 @@ const agentState = Annotation.Root({
 class LLMType {
     static OPENAI = "openai";
     static OPENAI_COMPATIBLE = "openai-compatible";
+    static OLLAMA = "ollama";
 }
 
 

@@ -41,8 +41,8 @@ async function explainCodeCommand(context) {
 	}
 
 	// configureTars does not wait for the user to save: without a configuration the command stops here
-	const { llmName, llmType, apiKey, baseUrl } = config;
-	const llmConfig = { llmName, llmType, apiKey, baseUrl };
+	const { llmName, llmType, apiKey, baseUrl, reasoning } = config;
+	const llmConfig = { llmName, llmType, apiKey, baseUrl, reasoning };
 
 	// Retrieve user profile (Theory Of Mind stuff)
 	let userMind = context.globalState.get('userMind');
@@ -127,11 +127,17 @@ async function explainCodeCommand(context) {
 				continue;
 			}
 			outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
-			storeExplanation(construct.sourceCode, userMindString, llmConfig, outputList);
+			// Saved only if every part is in the code, with the same comparison used below, done before "No exp"
+			// is changed: otherwise the construct would never be requested again
+			const constructText = withSingleSpaces(document.getText(construct.range));
+			if (outputList.every((element) => constructText.includes(withSingleSpaces(element["text"])))) {
+				storeExplanation(construct.sourceCode, userMindString, llmConfig, outputList);
+			}
 		}
 
 
-		// show decorations in editor
+		// show decorations in editor, only in the code of this construct
+		const area = { range: construct.range };
 		for (const element of outputList) {
 			const matchText = element["text"];
 			const rawText = document.getText(construct.range).replace(/\s+/g, ' ').trim();
@@ -145,7 +151,7 @@ async function explainCodeCommand(context) {
 				}
 				// The decorations returned by decorateExplanation are applied and stored in the shared extension state.
 				// This enables toggling, clearing, or reapplying.
-				const decorations = decorateExplanation(editor, document, element, elementIndex + 1, matchText);
+				const decorations = decorateExplanation(editor, document, element, elementIndex + 1, matchText, area);
 				// count only the parts actually shown, so that the border colors alternate
 				if (decorations.length > 0) elementIndex += 1;
 				extensionState.decorations.push(...decorations);
@@ -173,6 +179,11 @@ async function explainCodeCommand(context) {
 		}
 	}
 	return true;
+}
+
+/** Text with every sequence of spaces and line breaks replaced by one space, to compare code. */
+function withSingleSpaces(text) {
+	return String(text ?? "").replace(/\s+/g, ' ').trim();
 }
 
 module.exports = { explainCodeCommand };

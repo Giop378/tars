@@ -1,7 +1,7 @@
 // Funzioni di supporto condivise dai test di sistema.
 // I test comandano VS Code dall'esterno con ExTester, come farebbe l'utente: palette dei comandi,
 // pannelli Webview, notifiche ed editor. Stati e file di prova sono quelli della
-// Pre-Modification Test Specification (sezione 2.1); C2 della Post-Modification Test Specification.
+// Pre-Modification Test Specification (sezione 2.1); C2 e C3 della Post-Modification Test Specification.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -19,6 +19,9 @@ const C2 = {
 	modello: 'modello-prova',
 	chiave: 'sk-test-compatibile',
 };
+// CR-02: Ollama, con l'indirizzo già compilato dal pannello e senza chiave.
+const C3 = { servizio: 'Ollama', modello: 'modello-locale' };
+const INDIRIZZO_OLLAMA = 'http://localhost:11434';
 const DOMANDE = {
 	esperienza: 'What is your programming experience level?',
 	ruolo: 'What is your current role?',
@@ -222,9 +225,9 @@ const scegliServizio = async (pannello, servizio) =>
 
 /**
  * Compila i campi dati nel pannello di Configure Tars. Senza `servizio` resta quello selezionato;
- * l'indirizzo sostituisce quello già compilato.
+ * l'indirizzo sostituisce quello già compilato. `ragionamento` accende la casella di Ollama, spenta all'inizio (CR-02).
  */
-async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave }) {
+async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave, ragionamento }) {
 	if (servizio) {
 		await scegliServizio(pannello, servizio);
 	}
@@ -238,6 +241,9 @@ async function compilaCampi(pannello, { servizio, indirizzo, modello, chiave }) 
 	}
 	if (chiave) {
 		await (await pannello.findWebElement(By.id('apiKey'))).sendKeys(chiave);
+	}
+	if (ragionamento) {
+		await (await pannello.findWebElement(By.id('reasoning'))).click();
 	}
 }
 
@@ -412,34 +418,69 @@ const testoRichiesta = ({ corpo }) => corpo.messages.at(-1).content;
 const codiceImportato = (richiesta) =>
 	testoRichiesta(richiesta).split('## Imported Code:')[1].split('## Source code That you will describe:')[0].trim();
 
-/** Testi inviati a Ollama, uno per ogni testo di ogni richiesta. */
-const testiOllama = () => ollama.richieste.flatMap(({ corpo }) => corpo.input);
+/** Richieste registrate dallo stub di Ollama a un percorso (CR-02: non solo /api/embed). */
+const richiesteOllama = (percorso) => ollama.richieste.filter((r) => r.percorso === percorso);
+
+/** Testi inviati a Ollama per il recupero, uno per ogni testo di ogni richiesta /api/embed. */
+const testiOllama = () => richiesteOllama('/api/embed').flatMap(({ corpo }) => corpo.input);
+
+/**
+ * Verifica le richieste a Ollama come modello (CR-02): ogni richiesta di spiegazione è preceduta dalla
+ * verifica GET /api/tags; nessuna ha la chiave; le spiegazioni indicano temperatura, finestra, limite
+ * della risposta e schema. `ragionamento` è il valore atteso di think; undefined: parametro assente.
+ */
+function verificaRichiesteOllama(ragionamento) {
+	const chat = richiesteOllama('/api/chat');
+	const percorsi = ollama.richieste.map((r) => r.percorso).filter((p) => p !== '/api/embed');
+	assert.deepStrictEqual(percorsi, chat.flatMap(() => ['/api/tags', '/api/chat']));
+	for (const { metodo, intestazioni } of richiesteOllama('/api/tags')) {
+		assert.strictEqual(metodo, 'GET');
+		assert.strictEqual(intestazioni.authorization, undefined);
+	}
+	for (const { corpo, intestazioni } of chat) {
+		assert.strictEqual(intestazioni.authorization, undefined);
+		assert.strictEqual(corpo.options.temperature, 0);
+		assert.strictEqual(corpo.options.num_ctx, 32768);
+		assert.strictEqual(corpo.options.num_predict, 24576);
+		assert.strictEqual(corpo.think, ragionamento);
+		assert.ok(corpo.format?.properties?.results, 'risposta chiesta con lo schema JSON');
+	}
+}
 
 /**
  * Oracolo comune "spiegazione completata" (sezione 2.2 della specifica): notifiche, richieste ai due
  * servizi e decorazioni. I valori predefiniti sono quelli di esempio.js nello stato Base, con R-OA1 e R-OL1.
  * @param {object} atteso
- * @param {object} [atteso.servizio] stub che riceve le richieste; l'altro non deve riceverne
+ * @param {object} [atteso.servizio] stub che riceve le richieste; gli altri non devono riceverne. Con ollama
+ * (CR-02) le richieste di spiegazione sono quelle a /api/chat
  * @param {string} [atteso.modello]
  * @param {object} [atteso.profilo] risposte presenti nelle richieste
  * @param {string[]} [atteso.notificheIniziali] notifiche che precedono Starting Agent...
  * @param {string[]} [atteso.codici] codice da spiegare di ogni richiesta al servizio
  * @param {string[]} [atteso.recuperi] testo di ogni richiesta di recupero a Ollama
  * @param {{riga: string, spiegazione: string}[]} [atteso.decorazioni]
+ * @param {boolean} [atteso.ragionamento] think nelle richieste di spiegazione a Ollama; undefined: assente
  * @param {number} [atteso.scadenza] attesa massima di Task Completed!
  */
 async function verificaSpiegazioneCompletata({
 	servizio = openai, modello = 'gpt-4o', profilo = P1, notificheIniziali = [], codici = [SOMMA, PRODOTTO],
 	recuperi = ['somma', 'prodotto'], decorazioni = DECORAZIONI_ESEMPIO, scadenza,
+	ragionamento,
 } = {}) {
 	await attendiNotifica('Task Completed!', scadenza);
 	const notifiche = await leggiNotifiche();
 	assert.deepStrictEqual(notifiche.map((n) => n.testo), [...notificheIniziali, 'Starting Agent...', 'Task Completed!']);
 
-	assert.deepStrictEqual(servizio.richieste.map(codiceDaSpiegare), codici);
-	const altro = servizio === openai ? compatibile : openai;
-	assert.strictEqual(altro.richieste.length, 0, `Richieste inattese allo stub ${altro.nome}`);
-	for (const richiesta of servizio.richieste) {
+	const spiegazioni = servizio === ollama ? richiesteOllama('/api/chat') : servizio.richieste;
+	assert.deepStrictEqual(spiegazioni.map(codiceDaSpiegare), codici);
+	const altri = servizio === ollama ? [openai, compatibile] : [servizio === openai ? compatibile : openai];
+	for (const altro of altri) {
+		assert.strictEqual(altro.richieste.length, 0, `Richieste inattese allo stub ${altro.nome}`);
+	}
+	if (servizio === ollama) {
+		verificaRichiesteOllama(ragionamento);
+	}
+	for (const richiesta of spiegazioni) {
 		assert.strictEqual(richiesta.corpo.model, modello);
 		for (const [campo, risposta] of Object.entries(profilo)) {
 			const voce = `- ${VOCI_PROFILO[campo]}: ${risposta}`;
@@ -447,7 +488,7 @@ async function verificaSpiegazioneCompletata({
 		}
 	}
 	assert.deepStrictEqual(testiOllama(), recuperi);
-	assert.strictEqual(ollama.richieste.length, recuperi.length, 'Una richiesta di recupero per ogni unità');
+	assert.strictEqual(richiesteOllama('/api/embed').length, recuperi.length, 'Una richiesta di recupero per ogni unità');
 
 	assert.deepStrictEqual(await leggiDecorazioni(), decorazioni);
 }
@@ -499,7 +540,7 @@ function verificaContestoDocumentale(presente) {
 }
 
 module.exports = {
-	C1, C2, P1, P2, DOMANDE, MARCATORE, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, DURATA_CON_TENTATIVI,
+	C1, C2, C3, INDIRIZZO_OLLAMA, P1, P2, DOMANDE, MARCATORE, RICHIESTE_CON_ERRORE, ATTESA_TENTATIVI, DURATA_CON_TENTATIVI,
 	SOMMA, PRODOTTO, DECORAZIONI_ESEMPIO,
 	driver, pausa, attendi,
 	creaCartelleDiLavoro, eliminaCartelleDiLavoro, contenuto,
@@ -507,6 +548,6 @@ module.exports = {
 	titoliEditor, chiudiEditor, nelPannello, premi,
 	premi, scegliServizio, compilaCampi, compilaConfigurazione, selezionaRisposte, compilaProfilo, riepilogoProfilo,
 	prepara, apriFile, seleziona, leggiDecorazioni, leggiColoriBordi, decorazioniAttese,
-	testoRichiesta, codiceImportato, testiOllama, verificaSpiegazioneCompletata, spiegaEsempio,
+	testoRichiesta, codiceImportato, richiesteOllama, testiOllama, verificaRichiesteOllama, verificaSpiegazioneCompletata, spiegaEsempio,
 	attendiTentativi, verificaContestoDocumentale, verificaArchivioConExplainCode,
 };

@@ -14,6 +14,9 @@ const COMPATIBLE_SERVICES = [
     { name: "Other", baseUrl: "" },
 ];
 
+// Ollama runs on this computer and needs no API key; the panel suggests its default address
+const OLLAMA_SERVICE = { name: "Ollama", baseUrl: "http://localhost:11434" };
+
 /**
  * Tars configuration command
  * @param {vscode.ExtensionContext} context
@@ -35,17 +38,24 @@ function configureTars(context) {
                 const answerTo = (question) => answers.find(x => x.question === question)?.answer || null;
 
                 const baseUrl = answerTo("Base URL");
-                const config = { llmName: answerTo("LLM"), ...serviceFor(baseUrl) };
+                const isOllama = answerTo("Service") === OLLAMA_SERVICE.name;
+                const config = isOllama
+                    ? { llmName: answerTo("LLM"), llmType: LLMType.OLLAMA, baseUrl, ...(answerTo("Reasoning") && { reasoning: true }) }
+                    : { llmName: answerTo("LLM"), ...serviceFor(baseUrl) };
 
-                await saveApiKey(context, answerTo(baseUrl ? "API Key" : "OpenAI API Key"));
+                // Ollama has no key: the one of the previous service must not stay on the computer
+                await saveApiKey(context, isOllama ? null : answerTo(baseUrl ? "API Key" : "OpenAI API Key"));
                 await context.globalState.update("tarsConfiguration", config);
 
                 vscode.window.showInformationMessage("Configuration saved!");
             } else if (message.type === "listModels") {
-                const { requestId, baseUrl, apiKey } = message.value;
+                const { requestId, service, baseUrl, apiKey } = message.value;
                 const answer = { type: "models", requestId };
+                const llmConfig = service === OLLAMA_SERVICE.name
+                    ? { llmType: LLMType.OLLAMA, baseUrl }
+                    : { ...serviceFor(baseUrl), apiKey };
                 try {
-                    answer.models = await LLMFactory.listModels({ ...serviceFor(baseUrl), apiKey });
+                    answer.models = await LLMFactory.listModels(llmConfig);
                 } catch (error) {
                     answer.error = error.message;
                 }
@@ -57,7 +67,7 @@ function configureTars(context) {
     );
 }
 
-/** Provider and address to use: the panel sends an address only for the compatible services. */
+/** Provider and address to use: apart from Ollama, the panel sends an address only for the compatible services. */
 function serviceFor(baseUrl) {
     return baseUrl ? { llmType: LLMType.OPENAI_COMPATIBLE, baseUrl } : { llmType: LLMType.OPENAI };
 }
@@ -77,12 +87,16 @@ async function saveApiKey(context, apiKey) {
  * the protected storage. It is removed from the configuration only after it has been stored, so a failure
  * does not lose it.
  * @param {vscode.ExtensionContext} context
- * @returns {Promise<{llmName: string, llmType: string, apiKey?: string, baseUrl?: string} | undefined>}
+ * @returns {Promise<{llmName: string, llmType: string, apiKey?: string, baseUrl?: string, reasoning?: boolean} | undefined>}
  */
 async function getConfiguration(context) {
     const saved = context.globalState.get("tarsConfiguration");
     if (!saved) {
         return undefined;
+    }
+    if (saved.llmType === LLMType.OLLAMA) {
+        // no key is read, so none can be sent
+        return saved;
     }
     if (!("apiKey" in saved)) {
         return { ...saved, apiKey: await context.secrets.get(API_KEY_SECRET) };
@@ -99,7 +113,7 @@ async function getConfiguration(context) {
 }
 
 function viewPanel() {
-    const serviceOptions = COMPATIBLE_SERVICES
+    const serviceOptions = [...COMPATIBLE_SERVICES.slice(0, -1), OLLAMA_SERVICE, COMPATIBLE_SERVICES.at(-1)]
         .map(({ name, baseUrl }) => `<option value="${name}" data-url="${baseUrl}">${name}</option>`)
         .join("\n                ");
     return `
@@ -135,6 +149,11 @@ function viewPanel() {
                 border: 1px solid #555;
                 background-color: #2d2d2d;
                 color: white;
+            }
+
+            input[type="checkbox"] {
+                width: auto;
+                margin: 0 8px 0 0;
             }
 
             button {
@@ -192,7 +211,7 @@ function viewPanel() {
             </select>
 
             <div class="description">
-                Select OpenAI or a service compatible with its API.
+                Select OpenAI, a service compatible with its API, or Ollama.
             </div>
 
             <div id="compatibleFields" hidden>
@@ -200,17 +219,19 @@ function viewPanel() {
                 <input type="text" id="baseUrl" placeholder="https://..." oninput="clearModels()">
                 <div id="baseUrlError" class="error" role="alert"></div>
 
-                <div class="description">
+                <div id="addressNote" class="description">
                     Your code and API key will be sent to this address.
                 </div>
             </div>
 
-            <label for="apiKey" id="apiKeyLabel">OpenAI API Key</label>
-            <input type="password" id="apiKey" placeholder="sk-...">
-            <div id="apiKeyError" class="error" role="alert"></div>
+            <div id="apiKeyFields">
+                <label for="apiKey" id="apiKeyLabel">OpenAI API Key</label>
+                <input type="password" id="apiKey" placeholder="sk-...">
+                <div id="apiKeyError" class="error" role="alert"></div>
 
-            <div class="description">
-                Your API key will be stored in the protected storage of VS Code.
+                <div class="description">
+                    Your API key will be stored in the protected storage of VS Code.
+                </div>
             </div>
 
             <label for="modelName">Model</label>
@@ -226,6 +247,13 @@ function viewPanel() {
             <div id="modelsStatus" class="description" role="status"></div>
             <select id="models" size="8" aria-label="Available models" onchange="chooseModel()" hidden></select>
 
+            <div id="reasoningFields" hidden>
+                <label for="reasoning"><input type="checkbox" id="reasoning">Let the model reason before answering</label>
+                <div class="description">
+                    Slower: it can take many minutes, and some models may not give an answer.
+                </div>
+            </div>
+
             <button onclick="submitConfig()">Save configuration</button>
         </div>
 
@@ -234,6 +262,7 @@ function viewPanel() {
 
             const byId = (id) => document.getElementById(id);
             const isOpenAI = () => byId("service").value === "OpenAI";
+            const isOllama = () => byId("service").value === "${OLLAMA_SERVICE.name}";
 
             let models = [];
             let requestId = 0;
@@ -280,7 +309,10 @@ function viewPanel() {
                 byId("loadModels").disabled = true;
                 byId("modelsStatus").textContent = "Loading models...";
                 const baseUrl = isOpenAI() ? null : byId("baseUrl").value.trim();
-                vscode.postMessage({ type: "listModels", value: { requestId, baseUrl, apiKey: byId("apiKey").value.trim() } });
+                const value = isOllama()
+                    ? { requestId, service: "${OLLAMA_SERVICE.name}", baseUrl }
+                    : { requestId, baseUrl, apiKey: byId("apiKey").value.trim() };
+                vscode.postMessage({ type: "listModels", value });
             }
 
             window.addEventListener("message", ({ data }) => {
@@ -302,16 +334,26 @@ function viewPanel() {
                 byId("modelName").value = "";
                 clearModels();
                 byId("compatibleFields").hidden = isOpenAI();
+                byId("apiKeyFields").hidden = isOllama();
+                byId("reasoningFields").hidden = !isOllama();
+                byId("reasoning").checked = false;
+                byId("addressNote").textContent = isOllama()
+                    ? "Your code will be sent to this address."
+                    : "Your code and API key will be sent to this address.";
                 byId("apiKeyLabel").textContent = isOpenAI() ? "OpenAI API Key" : "API Key";
                 byId("apiKey").placeholder = isOpenAI() ? "sk-..." : "";
                 byId("baseUrl").value = byId("service").selectedOptions[0].dataset.url || "";
             }
 
-            // Code and API key travel with the requests: without https only this computer is allowed
-            function isValidAddress(address) {
+            // Code and API key travel with the requests: without https only this computer is allowed.
+            // Ollama must always be on this computer, so that the code does not leave it.
+            function isValidAddress(address, onlyLocal) {
                 try {
                     const { protocol, hostname } = new URL(address);
                     const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+                    if (onlyLocal) {
+                        return isLocal && (protocol === "https:" || protocol === "http:");
+                    }
                     return protocol === "https:" || (protocol === "http:" && isLocal);
                 } catch {
                     return false;
@@ -320,10 +362,10 @@ function viewPanel() {
 
             // Checks address and API key; alert() is blocked inside VS Code webviews
             function checkService() {
-                if (!isOpenAI() && !isValidAddress(byId("baseUrl").value.trim())) {
+                if (!isOpenAI() && !isValidAddress(byId("baseUrl").value.trim(), isOllama())) {
                     byId("baseUrlError").textContent = "Please insert a valid service address.";
                 }
-                if (byId("apiKey").value.trim() === "") {
+                if (!isOllama() && byId("apiKey").value.trim() === "") {
                     byId("apiKeyError").textContent = isOpenAI()
                         ? "Please insert your OpenAI API Key."
                         : "Please insert your API Key.";
@@ -344,7 +386,14 @@ function viewPanel() {
                     return;
                 }
 
-                const answers = isOpenAI()
+                const answers = isOllama()
+                    ? [
+                        { question: "LLM", answer: llmName },
+                        { question: "Base URL", answer: baseUrl },
+                        { question: "Service", answer: "${OLLAMA_SERVICE.name}" },
+                        { question: "Reasoning", answer: byId("reasoning").checked }
+                    ]
+                    : isOpenAI()
                     ? [{ question: "LLM", answer: llmName }, { question: "OpenAI API Key", answer: apiKey }]
                     : [
                         { question: "LLM", answer: llmName },
@@ -380,12 +429,14 @@ async function showConfig(context) {
     }
 
     const maskedKey = config.apiKey ? "******" : "not set";
+    const keyLines = config.baseUrl ? [`- Base URL: ${config.baseUrl}`, `- API Key: ${maskedKey}`] : [`- OpenAI API: ${maskedKey}`];
     const configString = [
         `- LLM: ${config.llmName ?? "not set"}`,
         `- Type: ${config.llmType ?? "not set"}`,
-        ...(config.baseUrl
-            ? [`- Base URL: ${config.baseUrl}`, `- API Key: ${maskedKey}`]
-            : [`- OpenAI API: ${maskedKey}`])
+        // Ollama uses no key
+        ...(config.llmType === LLMType.OLLAMA
+            ? [`- Base URL: ${config.baseUrl}`, `- Reasoning: ${config.reasoning ? "on" : "off"}`]
+            : keyLines)
     ].join("\n");
 
     vscode.window.showInformationMessage(configString);
